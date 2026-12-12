@@ -63,7 +63,7 @@ export default function VerifyPage() {
         <label className="field">
           Code
           <input
-            className="input num text-center text-xl tracking-[0.4em]"
+            className="input text-center font-mono text-xl font-bold tracking-[0.4em]"
             inputMode="numeric"
             autoComplete="one-time-code"
             pattern="[0-9]{6}"

@@ -63,7 +63,7 @@ export default function ForgotPage() {
           {error && <p role="alert" className="notice-err">{error}</p>}
           <label className="field">
             Code
-            <input className="input num text-center text-xl tracking-[0.4em]" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+            <input className="input text-center font-mono text-xl font-bold tracking-[0.4em]" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required autoFocus value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
           </label>
           <label className="field">
             New password
