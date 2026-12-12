@@ -1,8 +1,15 @@
-import React, { useCallback, useState, useEffect } from "react";
+import React, { useCallback, useState, useEffect, useRef } from "react";
 import type { ShareScope, TokenExchangeResponse } from "./types";
 
 const DEFAULT_APP_URL = "https://addrpass.com";
 const DEFAULT_API_URL = "https://api.addrpass.com";
+
+/** Unguessable OAuth state from the browser's CSPRNG. */
+function randomState(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 // ─── Types ──────────────────────────────────────────────────
 
@@ -51,8 +58,11 @@ export function AddrPassProvider({
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<TokenExchangeResponse | null>(null);
 
+  const pendingState = useRef<string | null>(null);
+
   const authorize = useCallback(() => {
-    const state = Math.random().toString(36).substring(2, 14);
+    const state = randomState();
+    pendingState.current = state;
     const params = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirectUri,
@@ -107,6 +117,11 @@ export function AddrPassProvider({
   // Listen for postMessage from consent popup
   useEffect(() => {
     function handler(event: MessageEvent) {
+      // Only the AddrPass consent page may deliver a code, and only for the
+      // request this page started.
+      // (Your own redirect page, same origin as this one, is accepted too.)
+      if (event.origin !== new URL(appURL).origin && event.origin !== window.location.origin) return;
+      if (event.data?.state && pendingState.current && event.data.state !== pendingState.current) return;
       if (event.data?.code) {
         exchangeCode(event.data.code).catch(() => {});
       }
@@ -116,7 +131,7 @@ export function AddrPassProvider({
     }
     window.addEventListener("message", handler);
     return () => window.removeEventListener("message", handler);
-  }, [exchangeCode]);
+  }, [exchangeCode, appURL]);
 
   return (
     <AddrPassContext.Provider value={{ authorize, exchangeCode, loading, error, result, reset }}>

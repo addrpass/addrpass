@@ -1,4 +1,4 @@
-export { AddrPassClient } from "./client";
+export { AddrPassClient, PIN_HEADER } from "./client";
 export type {
   AddrPassConfig,
   Address,
@@ -9,6 +9,13 @@ export type {
   CreateShareResponse,
   ResolveResponse,
   AccessLog,
+  AccessLogEvent,
+  AccessLogOutcome,
+  CreateLabelInput,
+  CreateDelegationInput,
+  DeliveryWindow,
+  ScanLabelResponse,
+  ResolveOptions,
   OAuthTokenResponse,
   TokenExchangeResponse,
   Label,

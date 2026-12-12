@@ -8,11 +8,22 @@ import type {
   AccessLog,
   OAuthTokenResponse,
   TokenExchangeResponse,
-  Label,
   LabelResponse,
   Delegation,
   ShareScope,
+  CreateLabelInput,
+  CreateDelegationInput,
+  DeliveryWindow,
+  ScanLabelResponse,
+  ResolveOptions,
 } from "./types";
+
+/** Header that carries a share PIN on resolve requests. */
+export const PIN_HEADER = "X-AddrPass-Pin";
+
+function toISO(value: string | Date): string {
+  return value instanceof Date ? value.toISOString() : value;
+}
 
 const DEFAULT_BASE_URL = "https://api.addrpass.com";
 
@@ -50,8 +61,18 @@ export class AddrPassClient {
     throw new Error("No authentication configured. Provide apiKey or clientId+clientSecret.");
   }
 
-  private async request<T>(method: string, path: string, body?: unknown, requiresAuth = true): Promise<T> {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
+  private hasCredentials(): boolean {
+    return Boolean(this.token || (this._clientId && this._clientSecret));
+  }
+
+  private async request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    requiresAuth = true,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<T> {
+    const headers: Record<string, string> = { "Content-Type": "application/json", ...extraHeaders };
     if (requiresAuth) {
       headers["Authorization"] = `Bearer ${await this.getToken()}`;
     }
@@ -82,23 +103,46 @@ export class AddrPassClient {
     }, false);
   }
 
-  /** Exchange an authorization code for a token + share token. */
+  /**
+   * Exchange an authorization code for a business access token + share token.
+   * The access token is kept on the client and used for subsequent requests.
+   */
   async exchangeCode(code: string, redirectUri: string): Promise<TokenExchangeResponse> {
-    return this.request<TokenExchangeResponse>("POST", "/api/v1/oauth/token", {
+    const resp = await this.request<TokenExchangeResponse>("POST", "/api/v1/oauth/token", {
       grant_type: "authorization_code",
       code,
       client_id: this._clientId,
       client_secret: this._clientSecret,
       redirect_uri: redirectUri,
     }, false);
+    // The share created by the consent flow only resolves for this business,
+    // so keep the access token for the resolve() call that follows.
+    this.token = resp.access_token;
+    this._tokenExpiry = Date.now() + (resp.expires_in - 60) * 1000;
+    return resp;
   }
 
   // ─── Resolve (Public) ───────────────────────────────────
 
-  /** Resolve a share token to an address. No auth required for public shares. */
-  async resolve(token: string, pin?: string): Promise<ResolveResponse> {
-    const query = pin ? `?pin=${encodeURIComponent(pin)}` : "";
-    return this.request<ResolveResponse>("GET", `/api/v1/resolve/${token}${query}`, undefined, false);
+  /**
+   * Resolve a share token to an address.
+   *
+   * Public shares need no authentication. When the client is configured with
+   * credentials they are sent along: a business then gets the scope it was
+   * delegated, and "authenticated" shares resolve only this way.
+   *
+   * The PIN, if any, travels in the X-AddrPass-Pin header — never in the URL.
+   */
+  async resolve(token: string, pinOrOptions?: string | ResolveOptions): Promise<ResolveResponse> {
+    const pin = typeof pinOrOptions === "string" ? pinOrOptions : pinOrOptions?.pin;
+    const headers: Record<string, string> = pin ? { [PIN_HEADER]: pin } : {};
+    return this.request<ResolveResponse>(
+      "GET",
+      `/api/v1/resolve/${encodeURIComponent(token)}`,
+      undefined,
+      this.hasCredentials(),
+      headers,
+    );
   }
 
   /** Get QR code URL for a share token. */
@@ -152,24 +196,67 @@ export class AddrPassClient {
 
   // ─── Labels ─────────────────────────────────────────────
 
-  async createLabel(shareId: string): Promise<LabelResponse> {
-    return this.request<LabelResponse>("POST", "/api/v1/labels", { share_id: shareId });
+  /**
+   * Create a shipping label: a reference code and a zone code, no personal data.
+   *
+   * Pass a share id (owner) or an object. A carrier creates the label with its
+   * business credentials, usually from the share token, and sets the delivery
+   * window during which its couriers may scan it.
+   */
+  async createLabel(input: string | CreateLabelInput): Promise<LabelResponse> {
+    const data: CreateLabelInput = typeof input === "string" ? { share_id: input } : input;
+    return this.request<LabelResponse>("POST", "/api/v1/labels", {
+      ...data,
+      ...(data.window_start ? { window_start: toISO(data.window_start) } : {}),
+      ...(data.window_end ? { window_end: toISO(data.window_end) } : {}),
+    });
+  }
+
+  /** Set or move the delivery window of a label (business credentials, max 72 hours). */
+  async setLabelWindow(referenceCode: string, window: DeliveryWindow): Promise<LabelResponse> {
+    return this.request<LabelResponse>("PATCH", `/api/v1/labels/${encodeURIComponent(referenceCode)}`, {
+      window_start: toISO(window.window_start),
+      window_end: toISO(window.window_end),
+    });
+  }
+
+  /**
+   * Courier scan (business credentials). Returns the delivery address only for
+   * the business the label belongs to and only inside the delivery window.
+   * Every scan, allowed or refused, appears in the owner's access log.
+   * Rejects with status 403 outside the window and 410 once delivered or revoked.
+   */
+  async scanLabel(referenceCode: string, courierId: string): Promise<ScanLabelResponse> {
+    return this.request<ScanLabelResponse>(
+      "POST",
+      `/api/v1/labels/${encodeURIComponent(referenceCode)}/scan`,
+      { courier_id: courierId },
+    );
+  }
+
+  /**
+   * Mark a label delivered (business credentials). This expires the underlying
+   * share: the token, every delegation and any further scan stop resolving.
+   */
+  async markDelivered(referenceCode: string, courierId?: string): Promise<LabelResponse> {
+    return this.request<LabelResponse>(
+      "POST",
+      `/api/v1/labels/${encodeURIComponent(referenceCode)}/delivered`,
+      courierId ? { courier_id: courierId } : {},
+    );
   }
 
   labelImageURL(referenceCode: string): string {
-    return `${this.baseURL}/api/v1/labels/${referenceCode}/image`;
+    return `${this.baseURL}/api/v1/labels/${encodeURIComponent(referenceCode)}/image`;
   }
 
   // ─── Delegations ────────────────────────────────────────
 
-  async createDelegation(data: {
-    share_id: string;
-    to_business_id: string;
-    scope?: ShareScope;
-    expires_at?: string;
-    max_accesses?: number;
-    note?: string;
-  }): Promise<Delegation> {
+  /**
+   * Delegate a share to a business. Callable by the share owner, or by a
+   * business passing on part of its own grant (e.g. retailer → carrier).
+   */
+  async createDelegation(data: CreateDelegationInput): Promise<Delegation> {
     return this.request<Delegation>("POST", "/api/v1/delegations", data);
   }
 

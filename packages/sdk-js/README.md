@@ -20,7 +20,14 @@ const client = new AddrPassClient();
 // Resolve a public share token — no auth needed
 const { address, scope } = await client.resolve("faM9_4ZyBEdv-RKInfgLdk3K");
 console.log(address.line1, address.city, address.country);
+
+// PIN-protected share: the PIN is sent in the X-AddrPass-Pin header, never in the URL
+const protectedShare = await client.resolve("faM9_4ZyBEdv-RKInfgLdk3K", { pin: "4821" });
 ```
+
+Shares created with `access_type: "authenticated"` (including every share created by the
+OAuth consent flow) only resolve for a business that holds a grant on them, so resolve them
+with a client that has business credentials.
 
 ### Authenticate with API keys
 
@@ -60,35 +67,75 @@ const { access_token, share_token, scope } = await client.exchangeCode(
   "https://yourshop.com/callback"
 );
 
-// Step 3: Resolve the address
+// Step 3: Resolve the address. exchangeCode() kept the access token on the client;
+// the share token alone resolves for nobody else.
 const { address } = await client.resolve(share_token);
 // Ship to: address.line1, address.city, ...
 ```
 
-### Create a shipping label
+### Delivery flow: retailer → carrier → courier
+
+The retailer stores only the token. The carrier reads only the zone and prints a label.
+The courier sees the delivery address only for that delivery, only inside the delivery
+window. On delivery the token expires.
 
 ```typescript
-const label = await client.createLabel(share.id);
-console.log(label.label.reference_code); // "AP-7X3K-9M2P"
-console.log(label.label.zone_code);      // "DE-BER-101"
-console.log(label.qr_code_url);          // QR code image URL
+// Retailer (business credentials): hand the parcel to a carrier.
+// `scope` is what the carrier gets from resolve(); `scan_scope` is what its
+// couriers get from scanLabel() inside the delivery window.
+await retailer.createDelegation({
+  share_token,
+  to_business_id: "carrier-business-uuid",
+  scope: "zone",
+  scan_scope: "delivery",
+  note: "Order #1234",
+});
 
-// Get label image URL
-const imageURL = client.labelImageURL(label.label.reference_code);
+// Carrier (business credentials): routing sees the zone, nothing else.
+const { address } = await carrier.resolve(share_token);
+console.log(address.city, address.post_code); // no street, no name, no phone
+
+// Carrier prints a label and sets the delivery window (max 72 hours).
+const { label } = await carrier.createLabel({
+  share_token,
+  window_start: new Date("2026-03-01T08:00:00Z"),
+  window_end: new Date("2026-03-01T18:00:00Z"),
+});
+console.log(label.reference_code); // "AP-7X3K-9M2P"  (the QR code encodes only this)
+console.log(label.zone_code);      // "DE-BER-101"
+const imageURL = carrier.labelImageURL(label.reference_code);
+
+// Reschedule if needed
+await carrier.setLabelWindow(label.reference_code, {
+  window_start: "2026-03-02T08:00:00Z",
+  window_end: "2026-03-02T18:00:00Z",
+});
+
+// Courier app: scan the code. Outside the window this rejects with status 403.
+const scan = await carrier.scanLabel(label.reference_code, "courier-17");
+console.log(scan.address.recipient, scan.address.line1); // delivery scope: no phone
+
+// Handed over: the share expires. The retailer's token, the carrier's
+// delegation and any further scan stop resolving (status 410).
+await carrier.markDelivered(label.reference_code, "courier-17");
 ```
 
-### Manage delegations
+Every scan, allowed or refused, shows up in the owner's access log
+(`getAccessLogs(shareId)`) with the business, the courier id and the outcome.
+
+### Manage delegations (share owner)
 
 ```typescript
-// Delegate a share to a delivery company
+// Delegate a share to a business
 const delegation = await client.createDelegation({
   share_id: share.id,
-  to_business_id: "delivery-company-uuid",
+  to_business_id: "retailer-business-uuid",
   scope: "delivery",
+  scan_scope: "delivery", // lets the retailer pass scanning on to a carrier
   note: "Package #1234",
 });
 
-// Revoke delegation after delivery
+// Revoke at any time
 await client.revokeDelegation(delegation.id);
 ```
 
@@ -176,7 +223,7 @@ function CustomCheckout() {
 
 | Method | Description |
 |--------|-------------|
-| `resolve(token, pin?)` | Resolve share token to address |
+| `resolve(token, { pin }?)` | Resolve share token to address (PIN sent as `X-AddrPass-Pin` header) |
 | `qrCodeURL(token)` | Get QR code image URL |
 | `exchangeCode(code, redirectUri)` | Exchange OAuth code for tokens |
 | `getAuthorizationURL(params)` | Generate OAuth consent URL |
@@ -189,7 +236,10 @@ function CustomCheckout() {
 | `listShares()` | List user's shares |
 | `revokeShare(id)` | Revoke a share |
 | `getAccessLogs(shareId)` | Get access logs for a share |
-| `createLabel(shareId)` | Create a shipping label |
+| `createLabel(shareId \| { share_token, window_start, window_end })` | Create a shipping label |
+| `setLabelWindow(refCode, window)` | Set the delivery window (carrier) |
+| `scanLabel(refCode, courierId)` | Courier scan: delivery address inside the window (carrier) |
+| `markDelivered(refCode, courierId?)` | Mark delivered and expire the share (carrier) |
 | `labelImageURL(refCode)` | Get label image URL |
 | `createDelegation(data)` | Delegate share to business |
 | `listDelegations(shareId)` | List delegations for share |
