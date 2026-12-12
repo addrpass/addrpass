@@ -75,7 +75,7 @@ func setupTestEnvWith(t *testing.T, opts router.Options) *testEnv {
 	// Clean tables before each test
 	for _, table := range []string{
 		"authorization_codes", "oauth_apps", "labels", "delegations", "webhook_deliveries", "webhooks",
-		"access_logs", "shares", "api_keys", "businesses", "addresses", "usage_records", "billing_events", "email_codes", "users",
+		"access_logs", "shares", "address_requests", "api_keys", "businesses", "addresses", "usage_records", "billing_events", "email_codes", "users",
 	} {
 		if _, err := pool.Exec(ctx, "DELETE FROM "+table); err != nil {
 			t.Fatalf("clean %s: %v", table, err)
@@ -1483,14 +1483,14 @@ func TestResolutionLimitRefusalConsumesNothing(t *testing.T) {
 	addr := env.createAddress(t, token, homeAddress)
 	share := env.createShare(t, token, model.CreateShareRequest{AddressID: addr.ID})
 
-	// Free plan: 50 resolutions per month, hard limit. Put the owner one short of it.
+	// Free plan: 250 resolutions per month, hard limit. Put the owner one short of it.
 	if _, err := env.pool.Exec(ctx,
-		`INSERT INTO usage_records (user_id, month, resolutions) VALUES ($1, $2, 49)`, user.ID, service.CurrentMonth()); err != nil {
+		`INSERT INTO usage_records (user_id, month, resolutions) VALUES ($1, $2, 249)`, user.ID, service.CurrentMonth()); err != nil {
 		t.Fatal(err)
 	}
 
 	w := env.request("GET", "/api/v1/resolve/"+share.Token, nil, "")
-	expectStatus(t, w, http.StatusOK, "50th resolution")
+	expectStatus(t, w, http.StatusOK, "250th resolution")
 
 	for i := 0; i < 3; i++ {
 		w = env.request("GET", "/api/v1/resolve/"+share.Token, nil, "")
@@ -1500,8 +1500,8 @@ func TestResolutionLimitRefusalConsumesNothing(t *testing.T) {
 		}
 	}
 
-	if n := env.queryInt(t, `SELECT resolutions FROM usage_records WHERE user_id = $1`, user.ID); n != 50 {
-		t.Fatalf("usage counter = %d, want 50 (refused requests must not be counted)", n)
+	if n := env.queryInt(t, `SELECT resolutions FROM usage_records WHERE user_id = $1`, user.ID); n != 250 {
+		t.Fatalf("usage counter = %d, want 250 (refused requests must not be counted)", n)
 	}
 	if n := env.queryInt(t, `SELECT access_count FROM shares WHERE id = $1`, share.ID); n != 1 {
 		t.Fatalf("access_count = %d, want 1 (refused requests must not be counted)", n)
@@ -1516,8 +1516,8 @@ func TestResolutionLimitRefusalConsumesNothing(t *testing.T) {
 	}
 	w = env.request("GET", "/api/v1/resolve/"+share.Token, nil, "")
 	expectStatus(t, w, http.StatusOK, "resolution on a soft-limit plan")
-	if n := env.queryInt(t, `SELECT resolutions FROM usage_records WHERE user_id = $1`, user.ID); n != 51 {
-		t.Fatalf("usage counter = %d, want 51", n)
+	if n := env.queryInt(t, `SELECT resolutions FROM usage_records WHERE user_id = $1`, user.ID); n != 251 {
+		t.Fatalf("usage counter = %d, want 251", n)
 	}
 }
 
@@ -2119,17 +2119,17 @@ func TestScanCountsAgainstResolutionLimit(t *testing.T) {
 	ctx := context.Background()
 
 	if _, err := env.pool.Exec(ctx,
-		`INSERT INTO usage_records (user_id, month, resolutions) VALUES ($1, $2, 49)`, f.owner.ID, service.CurrentMonth()); err != nil {
+		`INSERT INTO usage_records (user_id, month, resolutions) VALUES ($1, $2, 249)`, f.owner.ID, service.CurrentMonth()); err != nil {
 		t.Fatal(err)
 	}
-	expectStatus(t, f.scan(label.ReferenceCode, f.carrierToken, "c"), http.StatusOK, "scan at 49/50")
+	expectStatus(t, f.scan(label.ReferenceCode, f.carrierToken, "c"), http.StatusOK, "scan at 249/250")
 	w := f.scan(label.ReferenceCode, f.carrierToken, "c")
 	expectStatus(t, w, http.StatusPaymentRequired, "scan over the limit")
 	if strings.Contains(w.Body.String(), "Vault Street") {
 		t.Fatal("scan over the limit returned the address")
 	}
-	if n := env.queryInt(t, `SELECT resolutions FROM usage_records WHERE user_id = $1`, f.owner.ID); n != 50 {
-		t.Fatalf("usage counter = %d, want 50", n)
+	if n := env.queryInt(t, `SELECT resolutions FROM usage_records WHERE user_id = $1`, f.owner.ID); n != 250 {
+		t.Fatalf("usage counter = %d, want 250", n)
 	}
 	if n := env.queryInt(t, `SELECT access_count FROM shares WHERE id = $1`, f.share.ID); n != 1 {
 		t.Fatalf("share access_count = %d, want 1", n)
@@ -2983,7 +2983,7 @@ func TestBillingUsageReportsAllowance(t *testing.T) {
 		}
 	}
 
-	expect(usage(), map[string]float64{"addresses_used": 0, "addresses_limit": 3, "shares_used": 0, "shares_limit": 10, "resolutions_limit": 50})
+	expect(usage(), map[string]float64{"addresses_used": 0, "addresses_limit": 3, "shares_used": 0, "shares_limit": 10, "resolutions_limit": 250, "requests_limit": 3, "request_answers_limit": 100})
 
 	addr := env.createAddress(t, token, homeAddress)
 	env.createAddress(t, token, homeAddress)
@@ -3093,5 +3093,340 @@ func TestPlanLimitHoldsUnderConcurrency(t *testing.T) {
 	}
 	if n := env.queryInt(t, `SELECT COUNT(*) FROM addresses WHERE user_id = $1`, user.ID); created != 3 || n != 3 {
 		t.Fatalf("expected exactly 3 addresses, got %d created and %d stored", created, n)
+	}
+}
+
+// ─── Address requests ───────────────────────────────────────
+
+type requestFixture struct {
+	Request model.AddressRequest `json:"request"`
+	URL     string               `json:"url"`
+}
+
+func (e *testEnv) createRequest(t *testing.T, token string, req model.CreateAddressRequestRequest) requestFixture {
+	t.Helper()
+	w := e.request("POST", "/api/v1/requests", req, token)
+	expectStatus(t, w, http.StatusCreated, "create request")
+	var f requestFixture
+	decode(t, w, &f)
+	return f
+}
+
+func (e *testEnv) answer(linkToken, addressID, userToken string) *httptest.ResponseRecorder {
+	return e.request("POST", "/api/v1/request-links/"+linkToken+"/answer", model.AnswerRequestRequest{AddressID: addressID}, userToken)
+}
+
+func (e *testEnv) requestDetail(t *testing.T, token, requestID string) model.AddressRequestDetail {
+	t.Helper()
+	w := e.request("GET", "/api/v1/requests/"+requestID, nil, token)
+	expectStatus(t, w, http.StatusOK, "request detail")
+	var d model.AddressRequestDetail
+	decode(t, w, &d)
+	return d
+}
+
+func (e *testEnv) usage(t *testing.T, token string) map[string]interface{} {
+	t.Helper()
+	w := e.request("GET", "/api/v1/billing/usage", nil, token)
+	expectStatus(t, w, http.StatusOK, "usage")
+	var m map[string]interface{}
+	decode(t, w, &m)
+	return m
+}
+
+func TestAddressRequestFlow(t *testing.T) {
+	env := setupTestEnv(t)
+	collector, _ := env.registerUser(t, "mara@example.com", "password123", "Mara")
+	guest, _ := env.registerUser(t, "ada@example.com", "password123", "Ada")
+	stranger, _ := env.registerUser(t, "eve@example.com", "password123", "Eve")
+	home := env.createAddress(t, guest, homeAddress)
+
+	expectError(t, env.request("POST", "/api/v1/requests", model.CreateAddressRequestRequest{Title: "  "}, collector),
+		http.StatusBadRequest, "a title of at most 120 characters, a valid scope and a closing date in the future are required", "request without a title")
+
+	made := env.createRequest(t, collector, model.CreateAddressRequestRequest{Title: "Wedding invitations", Note: "For the invitation."})
+	req := made.Request
+	if req.Scope != model.ScopeDelivery || !req.Open || !strings.HasSuffix(made.URL, "/request?t="+req.Token) {
+		t.Fatalf("unexpected request: %+v url %s", req, made.URL)
+	}
+
+	// Anyone holding the link sees who asks and for what, and nothing more.
+	w := env.request("GET", "/api/v1/request-links/"+req.Token, nil, "")
+	expectStatus(t, w, http.StatusOK, "request link")
+	var link model.RequestLink
+	decode(t, w, &link)
+	if link.Title != "Wedding invitations" || link.RequesterName != "Mara" || link.RequesterEmail != "m•••@example.com" || !link.Open || link.Scope != model.ScopeDelivery {
+		t.Fatalf("unexpected link: %+v", link)
+	}
+	if strings.Contains(w.Body.String(), "mara@example.com") {
+		t.Fatalf("the link shows the collector's full email: %s", w.Body.String())
+	}
+	expectStatus(t, env.request("GET", "/api/v1/request-links/nope", nil, ""), http.StatusNotFound, "unknown link")
+
+	// Answering needs an account, and the address must be the caller's own.
+	expectStatus(t, env.answer(req.Token, home.ID, ""), http.StatusUnauthorized, "answer signed out")
+	expectError(t, env.answer(req.Token, home.ID, collector), http.StatusConflict, "this is your own request", "answer own request")
+	expectError(t, env.answer(req.Token, home.ID, stranger), http.StatusNotFound, "address not found", "answer with someone else's address")
+
+	w = env.answer(req.Token, home.ID, guest)
+	expectStatus(t, w, http.StatusOK, "answer")
+	var pass model.Share
+	decode(t, w, &pass)
+	if pass.AccessType != model.ShareAccessAuthenticated || pass.Scope != model.ScopeDelivery || !pass.Active || pass.RequestID != req.ID {
+		t.Fatalf("unexpected pass: %+v", pass)
+	}
+
+	// The pass is not a link: its token resolves for nobody.
+	expectStatus(t, env.request("GET", "/api/v1/resolve/"+pass.Token, nil, ""), http.StatusUnauthorized, "resolve by token")
+
+	// It does not use up the answerer's own allowance.
+	if got := env.usage(t, guest)["shares_used"]; got != float64(0) {
+		t.Fatalf("answering used the answerer's pass allowance: %v", got)
+	}
+
+	// The answerer sees who holds it.
+	w = env.request("GET", "/api/v1/shares", nil, guest)
+	var passes []model.Share
+	decode(t, w, &passes)
+	if len(passes) != 1 || passes[0].HeldBy != "Mara" || passes[0].RequestTitle != "Wedding invitations" || passes[0].RequestID != req.ID {
+		t.Fatalf("unexpected pass list: %+v", passes)
+	}
+
+	// Only the collector reaches the answers.
+	answerPath := "/api/v1/requests/" + req.ID + "/answers/" + pass.ID
+	expectStatus(t, env.request("GET", "/api/v1/requests/"+req.ID, nil, stranger), http.StatusNotFound, "detail as a stranger")
+	expectStatus(t, env.request("GET", answerPath, nil, stranger), http.StatusNotFound, "read as a stranger")
+	expectStatus(t, env.request("GET", answerPath, nil, guest), http.StatusNotFound, "read as the answerer")
+	expectStatus(t, env.request("GET", "/api/v1/requests/"+req.ID+"/export", nil, stranger), http.StatusNotFound, "export as a stranger")
+
+	state := func(want string) model.AddressRequestDetail {
+		t.Helper()
+		d := env.requestDetail(t, collector, req.ID)
+		if len(d.Answers) != 1 || d.Answers[0].State != want || d.Answers[0].Name != "Ada" || d.Answers[0].ShareID != pass.ID {
+			t.Fatalf("expected one %q answer by Ada, got %+v", want, d.Answers)
+		}
+		return d
+	}
+	if d := state(model.AnswerNew); d.Request.Answers != 1 || d.Request.Unread != 1 {
+		t.Fatalf("unexpected counts: %+v", d.Request)
+	}
+	if strings.Contains(env.request("GET", "/api/v1/requests/"+req.ID, nil, collector).Body.String(), "Vault Street") {
+		t.Fatal("the answer list carries an address")
+	}
+
+	// Reading is scoped, logged for the answerer and counted for the collector.
+	w = env.request("GET", answerPath, nil, collector)
+	expectStatus(t, w, http.StatusOK, "read answer")
+	var read model.AnswerAddress
+	decode(t, w, &read)
+	if read.Address.Line1 != "12 Vault Street" || read.Address.Phone != "" || read.Scope != "delivery" || read.Name != "Ada" {
+		t.Fatalf("unexpected read: %+v", read)
+	}
+	if w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("an address was served cacheable")
+	}
+	state(model.AnswerRead)
+	logs := env.accessLogs(t, guest, pass.ID)
+	if len(logs) != 1 || logs[0].ReaderName != "Mara" || logs[0].Event != model.AccessEventResolve || logs[0].Outcome != model.OutcomeAllowed {
+		t.Fatalf("unexpected access log: %+v", logs)
+	}
+	if c, g := env.usage(t, collector)["resolutions_used"], env.usage(t, guest)["resolutions_used"]; c != float64(1) || g != float64(0) {
+		t.Fatalf("expected the read to count for the collector only, got collector %v, answerer %v", c, g)
+	}
+
+	// The answerer moves: the collector is told, and reads the new address.
+	street := "7 New Lane"
+	expectStatus(t, env.request("PUT", "/api/v1/addresses/"+home.ID, model.UpdateAddressRequest{Line1: &street}, guest), http.StatusOK, "update address")
+	if d := state(model.AnswerChanged); d.Request.Changed != 1 {
+		t.Fatalf("unexpected counts: %+v", d.Request)
+	}
+
+	w = env.request("GET", "/api/v1/requests/"+req.ID+"/export", nil, collector)
+	expectStatus(t, w, http.StatusOK, "export")
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/csv") {
+		t.Fatalf("export content type %q", ct)
+	}
+	csv := w.Body.String()
+	if !strings.HasPrefix(csv, "Name,Recipient,Address line 1,") || !strings.Contains(csv, "Ada,Ada Lovelace,7 New Lane,Flat 3,10115,Berlin,BE,DE,,") {
+		t.Fatalf("unexpected export:\n%s", csv)
+	}
+	state(model.AnswerRead)
+	logs = env.accessLogs(t, guest, pass.ID)
+	if len(logs) != 2 || logs[0].Event != model.AccessEventExport || logs[0].ReaderName != "Mara" {
+		t.Fatalf("the export was not logged: %+v", logs)
+	}
+
+	// Withdrawing ends access at once.
+	expectStatus(t, env.request("PATCH", "/api/v1/shares/"+pass.ID+"/revoke", nil, guest), http.StatusOK, "withdraw")
+	expectError(t, env.request("GET", answerPath, nil, collector), http.StatusGone, "this answer was withdrawn", "read after withdrawal")
+	if d := state(model.AnswerWithdrawn); d.Request.Answers != 0 || d.Request.Withdrawn != 1 {
+		t.Fatalf("unexpected counts: %+v", d.Request)
+	}
+	w = env.request("GET", "/api/v1/requests/"+req.ID+"/export", nil, collector)
+	expectStatus(t, w, http.StatusOK, "export after withdrawal")
+	if strings.Contains(w.Body.String(), "New Lane") {
+		t.Fatalf("a withdrawn answer was exported:\n%s", w.Body.String())
+	}
+	if n := len(env.accessLogs(t, guest, pass.ID)); n != 2 {
+		t.Fatalf("refused reads changed the log: %d entries", n)
+	}
+
+	// Answering again gives access again, on the same pass.
+	w = env.answer(req.Token, home.ID, guest)
+	expectStatus(t, w, http.StatusOK, "answer again")
+	var again model.Share
+	decode(t, w, &again)
+	if again.ID != pass.ID || !again.Active {
+		t.Fatalf("expected the same pass, active: %+v", again)
+	}
+	state(model.AnswerChanged)
+
+	// A closed request takes no new answers and keeps the ones it has.
+	theirs := env.createAddress(t, stranger, homeAddress)
+	expectStatus(t, env.request("PATCH", "/api/v1/requests/"+req.ID+"/close", nil, stranger), http.StatusNotFound, "close as a stranger")
+	expectStatus(t, env.request("PATCH", "/api/v1/requests/"+req.ID+"/close", nil, collector), http.StatusOK, "close")
+	expectError(t, env.answer(req.Token, theirs.ID, stranger), http.StatusGone, "this request is closed", "answer a closed request")
+	expectStatus(t, env.request("GET", answerPath, nil, collector), http.StatusOK, "read after closing")
+	link = model.RequestLink{}
+	decode(t, env.request("GET", "/api/v1/request-links/"+req.Token, nil, ""), &link)
+	if link.Open {
+		t.Fatal("a closed request shows as open")
+	}
+
+	// Deleting the request revokes its passes; the answerer keeps pass and log.
+	expectStatus(t, env.request("DELETE", "/api/v1/requests/"+req.ID, nil, stranger), http.StatusNotFound, "delete as a stranger")
+	expectStatus(t, env.request("DELETE", "/api/v1/requests/"+req.ID, nil, collector), http.StatusNoContent, "delete")
+	expectStatus(t, env.request("GET", "/api/v1/request-links/"+req.Token, nil, ""), http.StatusNotFound, "link after delete")
+	var after []model.Share // a fresh slice: decoding into a used one keeps fields the response omits
+	decode(t, env.request("GET", "/api/v1/shares", nil, guest), &after)
+	if len(after) != 1 || after[0].Active || after[0].HeldBy != "Mara" || after[0].RequestID != "" {
+		t.Fatalf("unexpected pass after the request was deleted: %+v", after)
+	}
+	if n := len(env.accessLogs(t, guest, pass.ID)); n != 3 {
+		t.Fatalf("expected the log to survive with 3 entries, got %d", n)
+	}
+}
+
+func TestAddressRequestLimits(t *testing.T) {
+	env := setupTestEnv(t)
+	collector, collectorUser := env.registerUser(t, "host@example.com", "password123", "Host")
+
+	free := service.PlanLimits["free"]
+	t.Cleanup(func() { service.PlanLimits["free"] = free })
+	// Small numbers, so the test reaches each limit quickly. The real ones are
+	// in TestBillingUsageReportsAllowance.
+	capped := free
+	capped.OpenRequests, capped.RequestAnswers, capped.ResolutionsPerMonth = 1, 2, 50
+	service.PlanLimits["free"] = capped
+
+	// With one open request allowed, closing it makes room for the next.
+	first := env.createRequest(t, collector, model.CreateAddressRequestRequest{Title: "First"}).Request
+	second := func() *httptest.ResponseRecorder {
+		return env.request("POST", "/api/v1/requests", model.CreateAddressRequestRequest{Title: "Second"}, collector)
+	}
+	expectError(t, second(), http.StatusPaymentRequired, "open request limit reached for your plan", "second open request")
+	if u := env.usage(t, collector); u["requests_open"] != float64(1) || u["requests_limit"] != float64(1) || u["request_answers_limit"] != float64(2) {
+		t.Fatalf("unexpected usage: %v", u)
+	}
+	expectStatus(t, env.request("PATCH", "/api/v1/requests/"+first.ID+"/close", nil, collector), http.StatusOK, "close")
+	expectStatus(t, second(), http.StatusCreated, "request after closing the first")
+	expectStatus(t, second(), http.StatusPaymentRequired, "full again")
+
+	var list []model.AddressRequest
+	decode(t, env.request("GET", "/api/v1/requests", nil, collector), &list)
+	if len(list) != 2 || list[0].Title != "Second" || !list[0].Open || list[1].Open {
+		t.Fatalf("unexpected list: %+v", list)
+	}
+	open := list[0]
+
+	// An answerer already at their own pass limit can still answer.
+	type person struct {
+		token string
+		addr  model.Address
+		pass  model.Share
+	}
+	people := make([]person, 3)
+	for i := range people {
+		people[i].token, _ = env.registerUser(t, fmt.Sprintf("guest%d@example.com", i), "password123", fmt.Sprintf("Guest %d", i))
+		people[i].addr = env.createAddress(t, people[i].token, homeAddress)
+	}
+	for i := 0; i < 10; i++ {
+		env.createShare(t, people[0].token, model.CreateShareRequest{AddressID: people[0].addr.ID})
+	}
+	expectStatus(t, env.request("POST", "/api/v1/shares", model.CreateShareRequest{AddressID: people[0].addr.ID}, people[0].token), http.StatusPaymentRequired, "11th pass")
+	for i := 0; i < 2; i++ {
+		w := env.answer(open.Token, people[i].addr.ID, people[i].token)
+		expectStatus(t, w, http.StatusOK, fmt.Sprintf("answer %d", i))
+		decode(t, w, &people[i].pass)
+	}
+
+	// The request holds as many answers as the collector's plan allows.
+	expectError(t, env.answer(open.Token, people[2].addr.ID, people[2].token), http.StatusConflict, "this request cannot take more answers", "third answer")
+	expectStatus(t, env.answer(open.Token, people[1].addr.ID, people[1].token), http.StatusOK, "changing an answer at the limit")
+	expectStatus(t, env.request("PATCH", "/api/v1/shares/"+people[1].pass.ID+"/revoke", nil, people[1].token), http.StatusOK, "withdraw")
+	expectStatus(t, env.answer(open.Token, people[2].addr.ID, people[2].token), http.StatusOK, "answer in the freed place")
+	expectError(t, env.answer(open.Token, people[1].addr.ID, people[1].token), http.StatusConflict, "this request cannot take more answers", "answer again when full")
+
+	// Reads count against the collector's month. At the limit nothing is read,
+	// logged or counted.
+	month := service.CurrentMonth()
+	used := func() int {
+		return env.queryInt(t, `SELECT COALESCE((SELECT resolutions FROM usage_records WHERE user_id = $1 AND month = $2), 0)`, collectorUser.ID, month)
+	}
+	answerPath := "/api/v1/requests/" + open.ID + "/answers/" + people[0].pass.ID
+	exportPath := "/api/v1/requests/" + open.ID + "/export"
+	expectStatus(t, env.request("GET", answerPath, nil, collector), http.StatusOK, "read")
+	env.exec(t, `UPDATE usage_records SET resolutions = 49 WHERE user_id = $1 AND month = $2`, collectorUser.ID, month)
+
+	// Two answers do not fit in the one resolution left: the export is all or nothing.
+	expectStatus(t, env.request("GET", exportPath, nil, collector), http.StatusPaymentRequired, "export past the limit")
+	if used() != 49 {
+		t.Fatalf("a refused export consumed resolutions: %d", used())
+	}
+	expectStatus(t, env.request("GET", answerPath, nil, collector), http.StatusOK, "50th read")
+	expectStatus(t, env.request("GET", answerPath, nil, collector), http.StatusPaymentRequired, "51st read")
+	if used() != 50 {
+		t.Fatalf("expected 50 resolutions, got %d", used())
+	}
+	if n := len(env.accessLogs(t, people[0].token, people[0].pass.ID)); n != 2 {
+		t.Fatalf("expected 2 logged reads, got %d", n)
+	}
+	if n := env.queryInt(t, `SELECT access_count FROM shares WHERE id = $1`, people[0].pass.ID); n != 2 {
+		t.Fatalf("expected access_count 2, got %d", n)
+	}
+
+	// A paid collector has neither cap.
+	env.setPlan(t, collectorUser.ID, "pro")
+	expectStatus(t, second(), http.StatusCreated, "second open request on pro")
+	expectStatus(t, env.answer(open.Token, people[1].addr.ID, people[1].token), http.StatusOK, "third answer on pro")
+	expectStatus(t, env.request("GET", exportPath, nil, collector), http.StatusOK, "export on pro")
+	if used() != 53 {
+		t.Fatalf("expected 53 resolutions after exporting 3 answers, got %d", used())
+	}
+}
+
+func TestDeletingCollectorRevokesAnswers(t *testing.T) {
+	env := setupTestEnv(t)
+	collector, _ := env.registerUser(t, "leaving@example.com", "password123", "Leaving")
+	guest, _ := env.registerUser(t, "staying@example.com", "password123", "Staying")
+	home := env.createAddress(t, guest, homeAddress)
+	req := env.createRequest(t, collector, model.CreateAddressRequestRequest{Title: "Club members", Scope: model.ScopeFull}).Request
+
+	var pass model.Share
+	w := env.answer(req.Token, home.ID, guest)
+	expectStatus(t, w, http.StatusOK, "answer")
+	decode(t, w, &pass)
+	expectStatus(t, env.request("GET", "/api/v1/requests/"+req.ID+"/answers/"+pass.ID, nil, collector), http.StatusOK, "read")
+
+	expectStatus(t, env.request("DELETE", "/api/v1/auth/me", model.DeleteAccountRequest{Password: "password123"}, collector), http.StatusNoContent, "delete account")
+
+	var passes []model.Share
+	decode(t, env.request("GET", "/api/v1/shares", nil, guest), &passes)
+	if len(passes) != 1 || passes[0].Active || passes[0].HeldBy != "" {
+		t.Fatalf("unexpected pass after the collector left: %+v", passes)
+	}
+	logs := env.accessLogs(t, guest, pass.ID)
+	if len(logs) != 1 || logs[0].ReaderName != "Leaving" {
+		t.Fatalf("the answerer's log lost the read: %+v", logs)
 	}
 }

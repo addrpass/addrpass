@@ -111,7 +111,11 @@ func (s *ShareService) Create(ctx context.Context, userID string, req model.Crea
 
 func (s *ShareService) List(ctx context.Context, userID string) ([]model.Share, error) {
 	rows, err := s.db.Query(ctx,
-		`SELECT `+shareColumns+` FROM shares WHERE user_id = $1 ORDER BY created_at DESC`,
+		`SELECT `+shareColumns+`,
+		        COALESCE(request_id::text, ''),
+		        COALESCE((SELECT title FROM address_requests WHERE id = shares.request_id), ''),
+		        COALESCE((SELECT name FROM users WHERE id = shares.grantee_user_id), '')
+		 FROM shares WHERE user_id = $1 ORDER BY created_at DESC`,
 		userID,
 	)
 	if err != nil {
@@ -122,7 +126,9 @@ func (s *ShareService) List(ctx context.Context, userID string) ([]model.Share, 
 	shares := []model.Share{}
 	for rows.Next() {
 		var sh model.Share
-		if err := scanShare(rows, &sh); err != nil {
+		if err := rows.Scan(&sh.ID, &sh.AddressID, &sh.UserID, &sh.Token, &sh.AccessType, &sh.Scope, &sh.HasPin,
+			&sh.ExpiresAt, &sh.MaxAccesses, &sh.AccessCount, &sh.Active, &sh.CreatedAt,
+			&sh.RequestID, &sh.RequestTitle, &sh.HeldBy); err != nil {
 			return nil, err
 		}
 		shares = append(shares, sh)
@@ -336,7 +342,7 @@ func (s *ShareService) GetAccessLogs(ctx context.Context, userID, shareID string
 
 	rows, err := s.db.Query(ctx,
 		`SELECT id, share_id, event, outcome, reason, ip, user_agent, country,
-		        COALESCE(business_id::text, ''), COALESCE(business_name, ''), courier_id, label_reference, access_at
+		        COALESCE(business_id::text, ''), COALESCE(business_name, ''), reader_name, courier_id, label_reference, access_at
 		 FROM access_logs WHERE share_id = $1 ORDER BY access_at DESC, id DESC LIMIT 100`,
 		shareID,
 	)
@@ -349,7 +355,7 @@ func (s *ShareService) GetAccessLogs(ctx context.Context, userID, shareID string
 	for rows.Next() {
 		var l model.AccessLog
 		if err := rows.Scan(&l.ID, &l.ShareID, &l.Event, &l.Outcome, &l.Reason, &l.IP, &l.UserAgent, &l.Country,
-			&l.BusinessID, &l.BusinessName, &l.CourierID, &l.LabelReference, &l.AccessAt); err != nil {
+			&l.BusinessID, &l.BusinessName, &l.ReaderName, &l.CourierID, &l.LabelReference, &l.AccessAt); err != nil {
 			return nil, err
 		}
 		logs = append(logs, l)
@@ -362,7 +368,7 @@ func (s *ShareService) GetAccessLogs(ctx context.Context, userID, shareID string
 func (s *ShareService) ListActivity(ctx context.Context, userID string, limit int) ([]model.ActivityEntry, error) {
 	rows, err := s.db.Query(ctx,
 		`SELECT al.id, al.share_id, al.event, al.outcome, al.reason, al.ip, al.user_agent, al.country,
-		        COALESCE(al.business_id::text, ''), COALESCE(al.business_name, ''), al.courier_id, al.label_reference,
+		        COALESCE(al.business_id::text, ''), COALESCE(al.business_name, ''), al.reader_name, al.courier_id, al.label_reference,
 		        al.access_at, sh.address_id
 		 FROM access_logs al JOIN shares sh ON sh.id = al.share_id
 		 WHERE sh.user_id = $1
@@ -378,7 +384,7 @@ func (s *ShareService) ListActivity(ctx context.Context, userID string, limit in
 	for rows.Next() {
 		var e model.ActivityEntry
 		if err := rows.Scan(&e.ID, &e.ShareID, &e.Event, &e.Outcome, &e.Reason, &e.IP, &e.UserAgent, &e.Country,
-			&e.BusinessID, &e.BusinessName, &e.CourierID, &e.LabelReference, &e.AccessAt, &e.AddressID); err != nil {
+			&e.BusinessID, &e.BusinessName, &e.ReaderName, &e.CourierID, &e.LabelReference, &e.AccessAt, &e.AddressID); err != nil {
 			return nil, err
 		}
 		entries = append(entries, e)

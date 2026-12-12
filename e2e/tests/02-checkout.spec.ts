@@ -2,7 +2,7 @@
 // The shop is a stand-in (harness/shop.ts); the consent screen, the API and the
 // SDK the shop's server uses are the real ones.
 import { AddrPassClient } from "@addrpass/sdk";
-import { API_URL, WEB_URL, activity, alertOn, api, expect, must, newBusiness, newPerson, openSection, refusal, signIn, storeAddress, test } from "./support";
+import { API_URL, PASSWORD, WEB_URL, activity, alertOn, api, codeFor, expect, must, newBusiness, newEmail, newPerson, openSection, refusal, signIn, storeAddress, test } from "./support";
 
 test("a shopper approves a shop's request and the shop confirms the order with a token", { tag: "@phone" }, async ({ world }) => {
   const { site } = await world.shop("Tulip Outdoor");
@@ -55,6 +55,30 @@ test("a shopper approves a shop's request and the shop confirms the order with a
     await openSection(page, "Activity");
     await expect(activity(page, "Tulip Outdoor", "Read")).toContainText("Allowed");
   });
+});
+
+test("a first-time customer creates an account at the shop's request and comes back to it", async ({ world }) => {
+  const { site } = await world.shop("Tulip Outdoor");
+  const page = await world.browserOf();
+  const email = newEmail("New Customer");
+
+  await page.goto(`${site.url}/checkout`);
+  await page.getByRole("link", { name: "Deliver with AddrPass" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await page.getByRole("link", { name: "Create one" }).click();
+  await page.getByLabel("Name").fill("New Customer");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("heading", { name: "Confirm your email" })).toBeVisible();
+  await page.getByLabel("Code").fill(await codeFor(email));
+  await page.getByRole("button", { name: "Confirm email" }).click();
+
+  // The shop's request, with the order it belongs to, is still there.
+  await expect(page).toHaveURL(/\/authorize\/\?client_id=/);
+  await expect(page.getByRole("heading", { name: "Tulip Outdoor requests a delivery address" })).toBeVisible();
+  await expect(page.getByText(`Signed in as ${email}`)).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("state")).toBeTruthy();
 });
 
 test("the shopper declines: the shop is told and no pass exists", async ({ world }) => {

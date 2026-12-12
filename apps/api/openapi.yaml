@@ -842,6 +842,240 @@ paths:
         "404":
           description: "`business not found` (missing, or not owned by the caller)"
 
+  /api/v1/requests:
+    post:
+      summary: Create an address request
+      operationId: createAddressRequest
+      tags: [Address requests]
+      security: [{ bearer: [] }]
+      description: |
+        A request is one link the collector sends to many people. Everyone who answers issues a
+        pass that only the collector can read, at the scope the request asks for. The number of
+        open requests, and of answers one request can hold, comes from the collector's plan.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title:
+                  type: string
+                  maxLength: 120
+                note:
+                  type: string
+                  maxLength: 500
+                scope:
+                  $ref: "#/components/schemas/Scope"
+                closes_at:
+                  type: string
+                  format: date-time
+                  description: The request takes no answers from this moment on. Must be in the future.
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  request:
+                    $ref: "#/components/schemas/AddressRequest"
+                  url:
+                    type: string
+                    description: The link to send
+        "400":
+          description: Missing or too long title, unknown scope, or a closing date in the past
+        "402":
+          description: Open request limit reached for the plan
+    get:
+      summary: List the caller's address requests
+      operationId: listAddressRequests
+      tags: [Address requests]
+      security: [{ bearer: [] }]
+      responses:
+        "200":
+          description: Requests, newest first, with answer counts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AddressRequest"
+
+  /api/v1/requests/{id}:
+    parameters:
+      - $ref: "#/components/parameters/RequestId"
+    get:
+      summary: One request with its answers
+      operationId: getAddressRequest
+      tags: [Address requests]
+      security: [{ bearer: [] }]
+      description: Lists who answered and the state of each answer. No address is returned here.
+      responses:
+        "200":
+          description: Request and answers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  request:
+                    $ref: "#/components/schemas/AddressRequest"
+                  answers:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/RequestAnswer"
+        "404":
+          description: Not found, or not the caller's request
+    delete:
+      summary: Delete a request
+      operationId: deleteAddressRequest
+      tags: [Address requests]
+      security: [{ bearer: [] }]
+      description: Revokes every pass that answered the request. The answerers keep the revoked pass and its log.
+      responses:
+        "204":
+          description: Deleted
+
+  /api/v1/requests/{id}/close:
+    parameters:
+      - $ref: "#/components/parameters/RequestId"
+    patch:
+      summary: Close a request
+      operationId: closeAddressRequest
+      tags: [Address requests]
+      security: [{ bearer: [] }]
+      description: The link takes no new answers. Answers already given stay readable.
+      responses:
+        "200":
+          description: Closed
+
+  /api/v1/requests/{id}/answers/{shareId}:
+    parameters:
+      - $ref: "#/components/parameters/RequestId"
+      - name: shareId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      summary: Read one answer's address
+      operationId: readRequestAnswer
+      tags: [Address requests]
+      security: [{ bearer: [] }]
+      description: |
+        Returns the address narrowed to the request's scope. The read is written to the
+        answerer's access log with the collector's name, and counts as one resolution on the
+        collector's plan.
+      responses:
+        "200":
+          description: The address
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AnswerAddress"
+        "402":
+          description: The collector's monthly resolution limit is reached. Nothing was read.
+        "404":
+          description: No such answer on a request of the caller
+        "410":
+          description: The answer was withdrawn
+
+  /api/v1/requests/{id}/export:
+    parameters:
+      - $ref: "#/components/parameters/RequestId"
+    get:
+      summary: Export every readable answer as CSV
+      operationId: exportAddressRequest
+      tags: [Address requests]
+      security: [{ bearer: [] }]
+      description: |
+        One logged read (event `export`) and one resolution per answer, all or nothing: an
+        export that does not fit the collector's plan reads nothing. Withdrawn answers are left out.
+      responses:
+        "200":
+          description: CSV file
+          content:
+            text/csv:
+              schema:
+                type: string
+        "402":
+          description: The collector's monthly resolution limit does not cover the export
+
+  /api/v1/request-links/{token}:
+    parameters:
+      - $ref: "#/components/parameters/RequestLinkToken"
+    get:
+      summary: What the holder of a request link sees
+      operationId: getRequestLink
+      tags: [Address requests]
+      description: Public. Who asks (name and masked email), for what, and whether the request is open.
+      responses:
+        "200":
+          description: The request as shown before answering
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RequestLink"
+        "404":
+          description: Unknown or deleted request
+
+  /api/v1/request-links/{token}/qr:
+    parameters:
+      - $ref: "#/components/parameters/RequestLinkToken"
+    get:
+      summary: The request link as a QR code
+      operationId: getRequestLinkQR
+      tags: [Address requests]
+      responses:
+        "200":
+          description: PNG image
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+
+  /api/v1/request-links/{token}/answer:
+    parameters:
+      - $ref: "#/components/parameters/RequestLinkToken"
+    post:
+      summary: Answer a request with one of the caller's addresses
+      operationId: answerAddressRequest
+      tags: [Address requests]
+      security: [{ bearer: [] }]
+      description: |
+        Issues a pass that only the collector can read (it does not resolve by token). Answering
+        again changes the address, or gives access again after the pass was revoked. The pass
+        does not count toward the caller's own pass allowance. To withdraw, revoke the pass.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [address_id]
+              properties:
+                address_id:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: The pass
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Share"
+        "404":
+          description: Unknown request, or not the caller's address
+        "409":
+          description: The caller's own request, or the request holds as many answers as the collector's plan allows
+        "410":
+          description: The request is closed
+
   /api/v1/billing/usage:
     get:
       summary: Plan and usage of the current user
@@ -1299,6 +1533,21 @@ components:
       schema:
         type: string
         format: uuid
+    RequestId:
+      name: id
+      in: path
+      required: true
+      description: An address request of the caller
+      schema:
+        type: string
+        format: uuid
+    RequestLinkToken:
+      name: token
+      in: path
+      required: true
+      description: The token in a request link
+      schema:
+        type: string
     LabelReference:
       name: reference
       in: path
@@ -1404,6 +1653,112 @@ components:
         created_at:
           type: string
           format: date-time
+        request_id:
+          type: string
+          format: uuid
+          description: Set on a pass that answers an address request (list endpoint).
+        request_title:
+          type: string
+        held_by:
+          type: string
+          description: Name of the one person who can read a pass that answers an address request.
+
+    AddressRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        token:
+          type: string
+          description: The token of the link to send
+        title:
+          type: string
+        note:
+          type: string
+        scope:
+          $ref: "#/components/schemas/Scope"
+        closes_at:
+          type: string
+          format: date-time
+          nullable: true
+        closed_at:
+          type: string
+          format: date-time
+          nullable: true
+        open:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        answers:
+          type: integer
+          description: Answers that can be read
+        unread:
+          type: integer
+        changed:
+          type: integer
+        withdrawn:
+          type: integer
+
+    RequestAnswer:
+      type: object
+      properties:
+        share_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        state:
+          type: string
+          enum: [new, read, changed, withdrawn]
+          description: |
+            `new` never read; `read` unchanged since the last read; `changed` the address is
+            newer than the last read; `withdrawn` revoked or expired.
+        answered_at:
+          type: string
+          format: date-time
+        last_read_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    AnswerAddress:
+      type: object
+      properties:
+        share_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        scope:
+          $ref: "#/components/schemas/Scope"
+        address:
+          $ref: "#/components/schemas/Address"
+
+    RequestLink:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        note:
+          type: string
+        scope:
+          $ref: "#/components/schemas/Scope"
+        requester_name:
+          type: string
+        requester_email:
+          type: string
+          description: Masked, for example `m•••@example.com`
+        closes_at:
+          type: string
+          format: date-time
+          nullable: true
+        open:
+          type: boolean
 
     Scope:
       type: string
@@ -1431,7 +1786,7 @@ components:
           format: uuid
         event:
           type: string
-          enum: [resolve, scan, delivered]
+          enum: [resolve, scan, delivered, export]
         outcome:
           type: string
           enum: [allowed, refused]
@@ -1454,6 +1809,9 @@ components:
           description: The business that acted, when the caller presented a business token
         business_name:
           type: string
+        reader_name:
+          type: string
+          description: The person who read a pass issued to them in answer to an address request.
         courier_id:
           type: string
           description: Courier identifier supplied by the carrier (scan and delivered events)
@@ -1681,6 +2039,15 @@ components:
         shares_limit:
           type: integer
           description: -1 means unlimited
+        requests_open:
+          type: integer
+          description: Address requests of the caller that take answers now
+        requests_limit:
+          type: integer
+          description: Open address requests the plan allows; -1 is unlimited
+        request_answers_limit:
+          type: integer
+          description: Answers one address request can hold; -1 is unlimited
         history:
           type: array
           items:

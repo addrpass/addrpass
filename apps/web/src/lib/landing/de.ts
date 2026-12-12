@@ -151,7 +151,7 @@ const de: Landing = {
     title: "Kostenlos für Privatpersonen. Ab 9\u00a0$ im Monat.",
     mostUsed: "Am häufigsten gewählt",
     plans: [
-      { name: "Free", price: "0\u00a0$", per: "für immer", cta: "Kostenlos starten", points: ["3 Adressen", "10 aktive Freigaben", "50 Abrufe im Monat", "QR-Codes, PIN, Zugriffsprotokoll"] },
+      { name: "Free", price: "0\u00a0$", per: "für immer", cta: "Kostenlos starten", points: ["3 Adressen", "10 aktive Freigaben", "250 Abrufe im Monat", "QR-Codes, PIN, Zugriffsprotokoll"] },
       { name: "Pro", price: "9\u00a0$", per: "pro Monat", cta: "Pro wählen", points: ["Unbegrenzt Adressen und Freigaben", "1.000 Abrufe im Monat", "Webhook bei Zugriff", "API-Schlüssel"] },
       { name: "Business", price: "29\u00a0$", per: "pro Monat", cta: "Business wählen", points: ["10.000 Abrufe im Monat", "OAuth-Apps für die Kasse", "Weitergabe an Paketdienste", "Etiketten und Zustellscans"] },
     ],

@@ -26,7 +26,7 @@ export function passStatus(s: api.Share): { text: string; cls: string; live: boo
 }
 
 export function eventText(l: api.AccessLog) {
-  return l.event === "scan" ? "Scan at the door" : l.event === "delivered" ? "Marked delivered" : "Read";
+  return l.event === "scan" ? "Scan at the door" : l.event === "delivered" ? "Marked delivered" : l.event === "export" ? "Exported to a file" : "Read";
 }
 
 /** Loads data with the signed-in token. `data` stays null until the first answer. */
@@ -201,7 +201,7 @@ export function ActivityRow({ l, where }: { l: api.AccessLog; where?: string }) 
     <li className="flex items-center justify-between gap-3 border-b border-line-2 py-2.5 last:border-b-0">
       <span className="min-w-0">
         <span className="block truncate font-semibold">
-          {l.business_name || l.ip || "Unknown"}
+          {l.reader_name || l.business_name || l.ip || "Unknown"}
           {l.courier_id ? ` · courier ${l.courier_id}` : ""}
         </span>
         <span className="block truncate text-[12.5px] text-fg-3">

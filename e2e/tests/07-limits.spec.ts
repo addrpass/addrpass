@@ -45,13 +45,13 @@ test("the free plan holds ten active passes, and revoking one makes room", async
   expect(await must(200, "GET", "/api/v1/shares", { token: mara.token })).toHaveLength(11);
 });
 
-test("the free plan allows fifty reads a month; the next reader is turned away", async ({ world }) => {
+test("the free plan allows 250 reads a month; the next reader is turned away", async ({ world }) => {
   const mara = await newPerson();
   const home = await storeAddress(mara);
   const pass = await issuePass(mara, home.id);
-  for (let i = 0; i < 50; i++) expect((await api("GET", `/api/v1/resolve/${pass.token}`)).status, `read ${i + 1}`).toBe(200);
+  for (let i = 0; i < 250; i++) expect((await api("GET", `/api/v1/resolve/${pass.token}`)).status, `read ${i + 1}`).toBe(200);
 
-  await test.step("the fifty-first reader sees no address", async () => {
+  await test.step("the next reader sees no address", async () => {
     const reader = await world.browserOf();
     await reader.goto(passLink(pass.token));
     await expect(reader.getByRole("heading", { name: "This pass cannot be read" })).toBeVisible();
@@ -63,7 +63,7 @@ test("the free plan allows fifty reads a month; the next reader is turned away",
     const page = await world.browserOf(mara);
     await page.goto("/dashboard/account/");
     await expect(usage(page)).toContainText("When a limit is reached, new reads are refused until next month.");
-    await expect(usage(page).getByRole("img", { name: "50 of 50 used" })).toBeVisible();
+    await expect(usage(page).getByRole("img", { name: "250 of 250 used" })).toBeVisible();
   });
 });
 
@@ -74,13 +74,13 @@ test("a paid plan is not stopped at the free limits", async ({ world }) => {
   for (const label of ["Office", "Parents", "Holiday home"]) await storeAddress(mara, { ...HOME, label });
   let pass = await issuePass(mara, home.id);
   for (let i = 0; i < 10; i++) pass = await issuePass(mara, home.id);
-  for (let i = 0; i < 51; i++) expect((await api("GET", `/api/v1/resolve/${pass.token}`)).status, `read ${i + 1}`).toBe(200);
+  for (let i = 0; i < 251; i++) expect((await api("GET", `/api/v1/resolve/${pass.token}`)).status, `read ${i + 1}`).toBe(200);
 
   const page = await world.browserOf(mara);
   await page.goto("/dashboard/account/");
   await expect(usage(page)).toContainText("You are on the pro plan.");
   await expect(usage(page)).toContainText("Reads above the included amount are billed as overage.");
-  await expect(usage(page).getByRole("img", { name: "51 of 1000 used" })).toBeVisible();
+  await expect(usage(page).getByRole("img", { name: "251 of 1000 used" })).toBeVisible();
   await expect(usage(page)).toContainText("no limit");
 });
 

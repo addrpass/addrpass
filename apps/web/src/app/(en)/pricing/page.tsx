@@ -11,7 +11,8 @@ export const metadata: Metadata = {
 const ROWS = [
   ["Addresses", "3", "Unlimited", "Unlimited"],
   ["Active passes", "10", "Unlimited", "Unlimited"],
-  ["Resolutions a month", "50", "1,000", "10,000"],
+  ["Resolutions a month", "250", "1,000", "10,000"],
+  ["Address requests", "3 open, 100 answers each", "Unlimited", "Unlimited"],
   ["At the limit", "Requests are refused", "Billed as overage", "Billed as overage"],
   ["Scopes, expiry, PIN, access log", "Included", "Included", "Included"],
   ["Webhooks and API keys", "Not included", "Included", "Included"],

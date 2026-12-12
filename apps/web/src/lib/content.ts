@@ -161,7 +161,7 @@ export const PLANS = [
     per: "forever",
     cta: "Start free",
     featured: false,
-    points: ["3 addresses", "10 active passes", "50 resolutions a month", "QR codes, PIN, access log"],
+    points: ["3 addresses", "10 active passes", "250 resolutions a month", "QR codes, PIN, access log"],
   },
   {
     name: "Pro",

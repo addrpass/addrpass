@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import AuthCard, { Spinner } from "@/components/AuthCard";
 import { register } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { afterAuthPath } from "@/lib/return";
+import { afterAuthPath, useReturnLink } from "@/lib/return";
 
 export default function RegisterPage() {
   const [name, setName] = useState("");
@@ -16,6 +16,7 @@ export default function RegisterPage() {
   const [loading, setLoading] = useState(false);
   const { user, loading: authLoading, setAuth } = useAuth();
   const router = useRouter();
+  const loginHref = useReturnLink("/login");
 
   // Already signed in: go straight on instead of asking again.
   useEffect(() => {
@@ -63,7 +64,7 @@ export default function RegisterPage() {
       </form>
       <p className="mt-6 text-sm text-fg-2">
         Already registered?{" "}
-        <Link href="/login" className="font-bold text-deep underline">
+        <Link href={loginHref} className="font-bold text-deep underline">
           Sign in
         </Link>
       </p>

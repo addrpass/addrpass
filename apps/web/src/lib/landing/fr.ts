@@ -151,7 +151,7 @@ const fr: Landing = {
     title: "Gratuit pour les particuliers. À partir de 9 $ par mois.",
     mostUsed: "Le plus choisi",
     plans: [
-      { name: "Free", price: "0 $", per: "pour toujours", cta: "Commencer gratuitement", points: ["3 adresses", "10 pass actifs", "50 lectures par mois", "Codes QR, code PIN, journal d’accès"] },
+      { name: "Free", price: "0 $", per: "pour toujours", cta: "Commencer gratuitement", points: ["3 adresses", "10 pass actifs", "250 lectures par mois", "Codes QR, code PIN, journal d’accès"] },
       { name: "Pro", price: "9 $", per: "par mois", cta: "Choisir Pro", points: ["Adresses et pass illimités", "1 000 lectures par mois", "Webhook à chaque accès", "Clés d’API"] },
       { name: "Business", price: "29 $", per: "par mois", cta: "Choisir Business", points: ["10 000 lectures par mois", "Applications OAuth pour le paiement", "Transmission aux transporteurs", "Étiquettes et scans de livraison"] },
     ],

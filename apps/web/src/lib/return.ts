@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 /**
  * The `return` query parameter sends a visitor back where they came from after
  * sign-in (the consent screen uses it). Only same-origin targets are honored,
@@ -14,6 +16,22 @@ export function safeReturnPath(): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * A link between the sign-in and registration pages. It carries the return
+ * target along, so a visitor who came from a request and has no account yet
+ * still ends up back at that request.
+ */
+export function useReturnLink(path: string): string {
+  const [href, setHref] = useState(path);
+  // Read after mount: while a page is first rendered during a client-side
+  // navigation, the address bar still shows the page that was left.
+  useEffect(() => {
+    const back = safeReturnPath();
+    setHref(back ? `${path}?return=${encodeURIComponent(back)}` : path);
+  }, [path]);
+  return href;
 }
 
 /**

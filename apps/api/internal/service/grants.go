@@ -195,15 +195,20 @@ type accessLogEntry struct {
 	BusinessName   string
 	CourierID      string
 	LabelReference string
+	// ReaderID and ReaderName identify a person reading a pass issued to them.
+	ReaderID   string
+	ReaderName string
 }
 
 func insertAccessLog(ctx context.Context, q querier, e accessLogEntry) error {
 	_, err := q.Exec(ctx,
 		`INSERT INTO access_logs
-		   (share_id, event, outcome, reason, ip, user_agent, business_id, business_name, courier_id, label_reference)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		   (share_id, event, outcome, reason, ip, user_agent, business_id, business_name, courier_id, label_reference,
+		    reader_user_id, reader_name)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 		e.ShareID, e.Event, e.Outcome, e.Reason, e.IP, e.UserAgent,
 		nilIfEmpty(e.BusinessID), e.BusinessName, e.CourierID, e.LabelReference,
+		nilIfEmpty(e.ReaderID), e.ReaderName,
 	)
 	return err
 }

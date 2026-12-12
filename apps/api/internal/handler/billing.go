@@ -36,16 +36,19 @@ func (h *BillingHandler) GetUsage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"plan":              plan,
-		"resolutions_used":  usage,
-		"resolutions_limit": limit,
-		"hard_limit":        config.HardLimit,
-		"addresses_used":    allowance.AddressesUsed,
-		"addresses_limit":   allowance.AddressesLimit,
-		"shares_used":       allowance.SharesUsed,
-		"shares_limit":      allowance.SharesLimit,
-		"history":           history,
-		"month":             service.CurrentMonth(),
+		"plan":                  plan,
+		"resolutions_used":      usage,
+		"resolutions_limit":     limit,
+		"hard_limit":            config.HardLimit,
+		"addresses_used":        allowance.AddressesUsed,
+		"addresses_limit":       allowance.AddressesLimit,
+		"shares_used":           allowance.SharesUsed,
+		"shares_limit":          allowance.SharesLimit,
+		"requests_open":         allowance.RequestsOpen,
+		"requests_limit":        allowance.RequestsLimit,
+		"request_answers_limit": allowance.RequestAnswersLimit,
+		"history":               history,
+		"month":                 service.CurrentMonth(),
 	})
 }
 
@@ -53,12 +56,14 @@ func (h *BillingHandler) GetUsage(w http.ResponseWriter, r *http.Request) {
 func (h *BillingHandler) GetPlanLimits(w http.ResponseWriter, r *http.Request) {
 	plans := map[string]interface{}{
 		"free": map[string]interface{}{
-			"price":       0,
-			"addresses":   3,
-			"shares":      10,
-			"resolutions": 50,
-			"hard_limit":  true,
-			"features":    []string{"QR codes", "PIN protection", "Expiration", "Access logs"},
+			"price":           0,
+			"addresses":       3,
+			"shares":          10,
+			"resolutions":     250,
+			"hard_limit":      true,
+			"open_requests":   3,
+			"request_answers": 100,
+			"features":        []string{"QR codes", "PIN protection", "Expiration", "Access logs"},
 		},
 		"pro": map[string]interface{}{
 			"price":        9,

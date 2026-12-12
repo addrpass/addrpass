@@ -86,6 +86,11 @@ type Share struct {
 	AccessCount int         `json:"access_count"`
 	Active      bool        `json:"active"`
 	CreatedAt   time.Time   `json:"created_at"`
+	// Set on a pass that answers an address request: only the person who
+	// asked (HeldBy) can read it. Filled in by the list endpoint.
+	RequestID    string `json:"request_id,omitempty"`
+	RequestTitle string `json:"request_title,omitempty"`
+	HeldBy       string `json:"held_by,omitempty"`
 }
 
 // Access log event kinds and outcomes.
@@ -93,6 +98,7 @@ const (
 	AccessEventResolve   = "resolve"
 	AccessEventScan      = "scan"
 	AccessEventDelivered = "delivered"
+	AccessEventExport    = "export"
 
 	OutcomeAllowed = "allowed"
 	OutcomeRefused = "refused"
@@ -111,6 +117,7 @@ type AccessLog struct {
 	Country        string    `json:"country,omitempty"`
 	BusinessID     string    `json:"business_id,omitempty"`
 	BusinessName   string    `json:"business_name,omitempty"`
+	ReaderName     string    `json:"reader_name,omitempty"`
 	CourierID      string    `json:"courier_id,omitempty"`
 	LabelReference string    `json:"label_reference,omitempty"`
 	AccessAt       time.Time `json:"access_at"`
@@ -464,4 +471,80 @@ type ConsentPageData struct {
 	Addresses []Address `json:"addresses"`
 	Scope     string    `json:"scope"`
 	State     string    `json:"state"`
+}
+
+// Address requests
+
+// AddressRequest is a collector's request for addresses. Everyone who answers
+// its link issues a pass that only the collector can read.
+type AddressRequest struct {
+	ID        string     `json:"id"`
+	UserID    string     `json:"user_id"`
+	Token     string     `json:"token"`
+	Title     string     `json:"title"`
+	Note      string     `json:"note,omitempty"`
+	Scope     ShareScope `json:"scope"`
+	ClosesAt  *time.Time `json:"closes_at,omitempty"`
+	ClosedAt  *time.Time `json:"closed_at,omitempty"`
+	Open      bool       `json:"open"`
+	CreatedAt time.Time  `json:"created_at"`
+	// Answer counts, filled in by the list and detail endpoints.
+	Answers   int `json:"answers"`
+	Unread    int `json:"unread"`
+	Changed   int `json:"changed"`
+	Withdrawn int `json:"withdrawn"`
+}
+
+type CreateAddressRequestRequest struct {
+	Title    string     `json:"title"`
+	Note     string     `json:"note,omitempty"`
+	Scope    ShareScope `json:"scope,omitempty"`
+	ClosesAt *time.Time `json:"closes_at,omitempty"`
+}
+
+// States of one answer, as the collector sees it.
+const (
+	AnswerNew       = "new"       // never read
+	AnswerRead      = "read"      // read, and unchanged since
+	AnswerChanged   = "changed"   // the address changed after the last read
+	AnswerWithdrawn = "withdrawn" // revoked or expired: cannot be read
+)
+
+// RequestAnswer is one person's answer in the collector's list. It carries no
+// address: reading one is a separate, logged call.
+type RequestAnswer struct {
+	ShareID    string     `json:"share_id"`
+	Name       string     `json:"name"`
+	State      string     `json:"state"`
+	AnsweredAt time.Time  `json:"answered_at"`
+	LastReadAt *time.Time `json:"last_read_at,omitempty"`
+}
+
+type AddressRequestDetail struct {
+	Request AddressRequest  `json:"request"`
+	Answers []RequestAnswer `json:"answers"`
+}
+
+// RequestLink is what anyone holding a request link may see before answering.
+type RequestLink struct {
+	ID             string     `json:"id"`
+	Title          string     `json:"title"`
+	Note           string     `json:"note,omitempty"`
+	Scope          ShareScope `json:"scope"`
+	RequesterName  string     `json:"requester_name"`
+	RequesterEmail string     `json:"requester_email"` // masked
+	ClosesAt       *time.Time `json:"closes_at,omitempty"`
+	Open           bool       `json:"open"`
+}
+
+type AnswerRequestRequest struct {
+	AddressID string `json:"address_id"`
+}
+
+// AnswerAddress is one answer read by the collector.
+type AnswerAddress struct {
+	ShareID string  `json:"share_id"`
+	Name    string  `json:"name"`
+	Scope   string  `json:"scope"`
+	Address Address `json:"address"`
 }

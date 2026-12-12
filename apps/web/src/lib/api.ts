@@ -145,6 +145,10 @@ export type Share = {
   access_count: number;
   active: boolean;
   created_at: string;
+  /** Set on a pass that answers an address request: only `held_by` can read it. */
+  request_id?: string;
+  request_title?: string;
+  held_by?: string;
 };
 
 export type CreateShareInput = {
@@ -193,11 +197,12 @@ export type AccessLog = {
   share_id: string;
   ip: string;
   user_agent: string;
-  event?: "resolve" | "scan" | "delivered";
+  event?: "resolve" | "scan" | "delivered" | "export";
   outcome?: "allowed" | "refused";
   reason?: string;
   country?: string;
   business_name?: string;
+  reader_name?: string;
   courier_id?: string;
   label_reference?: string;
   access_at: string;
@@ -282,6 +287,9 @@ export type Usage = {
   addresses_limit: number;
   shares_used: number;
   shares_limit: number;
+  requests_open: number;
+  requests_limit: number;
+  request_answers_limit: number;
   history: { month: string; resolutions: number }[] | null;
 };
 
@@ -433,4 +441,92 @@ export function listBusinessLabels(token: string, businessId: string) {
 
 export function labelImageURL(reference: string) {
   return `${API_URL}/api/v1/labels/${encodeURIComponent(reference)}/image`;
+}
+
+// Address requests. A collector publishes one link; each person who answers
+// issues a pass that only the collector can read.
+export type AddressRequest = {
+  id: string;
+  token: string;
+  title: string;
+  note?: string;
+  scope: ShareScope;
+  closes_at?: string | null;
+  closed_at?: string | null;
+  open: boolean;
+  created_at: string;
+  answers: number;
+  unread: number;
+  changed: number;
+  withdrawn: number;
+};
+
+export type AnswerState = "new" | "read" | "changed" | "withdrawn";
+
+export type RequestAnswer = { share_id: string; name: string; state: AnswerState; answered_at: string; last_read_at?: string | null };
+
+export type AnswerAddress = { share_id: string; name: string; scope: string; address: ResolvedAddress & { recipient?: string } };
+
+/** What anyone holding a request link sees before answering. The email is masked. */
+export type RequestLink = {
+  id: string;
+  title: string;
+  note?: string;
+  scope: ShareScope;
+  requester_name: string;
+  requester_email: string;
+  closes_at?: string | null;
+  open: boolean;
+};
+
+export function listRequests(token: string) {
+  return apiFetch<AddressRequest[]>("/api/v1/requests", { token });
+}
+
+export function createRequest(token: string, data: { title: string; note?: string; scope: ShareScope; closes_at?: string }) {
+  return apiFetch<{ request: AddressRequest; url: string }>("/api/v1/requests", { method: "POST", body: data, token });
+}
+
+export function getRequest(token: string, id: string) {
+  return apiFetch<{ request: AddressRequest; answers: RequestAnswer[] }>(`/api/v1/requests/${id}`, { token });
+}
+
+export function closeRequest(token: string, id: string) {
+  return apiFetch<{ status: string }>(`/api/v1/requests/${id}/close`, { method: "PATCH", token });
+}
+
+export function deleteRequest(token: string, id: string) {
+  return apiFetch<void>(`/api/v1/requests/${id}`, { method: "DELETE", token });
+}
+
+/** Reads one answer's address. Each call is recorded in the answerer's log and counts as one read. */
+export function readAnswer(token: string, requestId: string, shareId: string) {
+  return apiFetch<AnswerAddress>(`/api/v1/requests/${requestId}/answers/${shareId}`, { token });
+}
+
+/** Every readable answer as a CSV file. One recorded read per answer. */
+export async function exportRequest(token: string, requestId: string): Promise<Blob> {
+  const res = await fetch(`${API_URL}/api/v1/requests/${requestId}/export`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }));
+    throw new ApiError(err.error || "The export failed.", res.status);
+  }
+  return res.blob();
+}
+
+export function getRequestLink(linkToken: string) {
+  return apiFetch<RequestLink>(`/api/v1/request-links/${encodeURIComponent(linkToken)}`);
+}
+
+export function answerRequest(token: string, linkToken: string, addressId: string) {
+  return apiFetch<Share>(`/api/v1/request-links/${encodeURIComponent(linkToken)}/answer`, { method: "POST", body: { address_id: addressId }, token });
+}
+
+export function requestURL(linkToken: string) {
+  const origin = typeof window === "undefined" ? "https://addrpass.com" : window.location.origin;
+  return `${origin}/request/?t=${encodeURIComponent(linkToken)}`;
+}
+
+export function requestQRCodeURL(linkToken: string) {
+  return `${API_URL}/api/v1/request-links/${encodeURIComponent(linkToken)}/qr`;
 }

@@ -69,6 +69,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 	labelSvc := service.NewLabelService(pool, vault)
 	oauthSvc := service.NewOAuthService(pool, cfg.JWTSecret)
 	billingSvc := service.NewBillingService(pool)
+	requestSvc := service.NewRequestService(pool, vault)
 
 	// Handlers
 	authH := handler.NewAuthHandler(authSvc)
@@ -80,6 +81,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 	labelH := handler.NewLabelHandler(labelSvc, webhookSvc, cfg.BaseURL)
 	oauthH := handler.NewOAuthHandler(oauthSvc, addressSvc)
 	billingH := handler.NewBillingHandler(billingSvc)
+	requestH := handler.NewRequestHandler(requestSvc, webhookSvc)
 
 	// Rate limiters
 	limit := func(n int) func(http.Handler) http.Handler {
@@ -180,6 +182,13 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 		r.Get("/api/v1/labels/{reference}/image", labelH.GetLabelImage)
 	})
 
+	// Address request links — what the holder of a link sees before answering.
+	r.Group(func(r chi.Router) {
+		r.Use(publicLimit)
+		r.Get("/api/v1/request-links/{token}", requestH.Link)
+		r.Get("/api/v1/request-links/{token}/qr", requestH.QRCode)
+	})
+
 	// Protected routes (user token only)
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Auth(cfg.JWTSecret))
@@ -199,6 +208,16 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 		r.Delete("/api/v1/shares/{id}", shareH.Delete)
 		r.Get("/api/v1/shares/{id}/accesses", shareH.AccessLogs)
 		r.Get("/api/v1/activity", shareH.Activity)
+
+		// Address requests: the collector's side, and answering a link
+		r.Post("/api/v1/requests", requestH.Create)
+		r.Get("/api/v1/requests", requestH.List)
+		r.Get("/api/v1/requests/{id}", requestH.Get)
+		r.Patch("/api/v1/requests/{id}/close", requestH.Close)
+		r.Delete("/api/v1/requests/{id}", requestH.Delete)
+		r.Get("/api/v1/requests/{id}/answers/{shareId}", requestH.ReadAnswer)
+		r.Get("/api/v1/requests/{id}/export", requestH.Export)
+		r.Post("/api/v1/request-links/{token}/answer", requestH.Answer)
 
 		// Businesses
 		r.Post("/api/v1/businesses", businessH.CreateBusiness)

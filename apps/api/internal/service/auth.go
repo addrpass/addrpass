@@ -194,6 +194,9 @@ func (s *AuthService) DeleteAccount(ctx context.Context, userID, password string
 		`DELETE FROM labels WHERE business_id IN ` + owned,
 		`UPDATE access_logs SET business_id = NULL WHERE business_id IN ` + owned,
 		`UPDATE shares SET delegated_to_business_id = NULL WHERE delegated_to_business_id IN ` + owned,
+		// Passes other people issued in answer to this account's address
+		// requests stay with them, revoked: nobody is left who may read them.
+		`UPDATE shares SET active = FALSE WHERE grantee_user_id = $1`,
 	} {
 		if _, err := tx.Exec(ctx, stmt, userID); err != nil {
 			return err

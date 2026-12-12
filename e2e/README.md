@@ -70,6 +70,7 @@ other than Chromium, and load.
 | `08-sdk` | The rest of the SDK's surface: loading, personal use, PIN, errors, token reuse. |
 | `09-public-pages` | Every public page loads without errors, has one main heading and fits a phone. Navigation, pricing numbers. |
 | `10-known-gaps` | See below. |
+| `11-address-requests` | A person collects addresses with one link. A guest without an account signs up and answers. Only the collector reads the answer; a move shows as changed; export, withdrawal, closing, deleting, and whose plan the limits belong to. |
 
 ## Known gaps
 

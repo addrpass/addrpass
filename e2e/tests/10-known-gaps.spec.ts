@@ -14,11 +14,9 @@ import { fileURLToPath } from "node:url";
 import { AddrPassClient } from "@addrpass/sdk";
 import {
   API_URL,
-  PASSWORD,
   WEB_URL,
   anOrder,
   api,
-  codeFor,
   download,
   expect,
   fromNow,
@@ -27,7 +25,6 @@ import {
   issuePass,
   must,
   newBusiness,
-  newEmail,
   newPerson,
   onPlan,
   pause,
@@ -43,27 +40,6 @@ const here = fileURLToPath(new URL("..", import.meta.url));
 
 test.describe("known gap", { tag: "@gap" }, () => {
   // ─── Checkout ─────────────────────────────────────────────────────────────
-
-  test("a first-time customer creates an account at the shop's request and comes back to it", promise("Two API calls. Any size of shop.", "landing page, For retailers"), async ({ world, notYet }) => {
-    const { site } = await world.shop("Tulip Outdoor");
-    const page = await world.browserOf();
-    const email = newEmail("New Customer");
-
-    await page.goto(`${site.url}/checkout`);
-    await page.getByRole("link", { name: "Deliver with AddrPass" }).click();
-    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-    await page.getByRole("link", { name: "Create one" }).click();
-    await page.getByLabel("Name").fill("New Customer");
-    await page.getByLabel("Email").fill(email);
-    await page.getByLabel("Password").fill(PASSWORD);
-    await page.getByRole("button", { name: "Create account" }).click();
-    await expect(page.getByRole("heading", { name: "Confirm your email" })).toBeVisible();
-    await page.getByLabel("Code").fill(await codeFor(email));
-    await page.getByRole("button", { name: "Confirm email" }).click();
-
-    // Today the new customer lands on the dashboard. The shop's request is gone, and so is the order.
-    await notYet(/Received string:\s+"http:\/\/localhost:\d+\/dashboard\/"/, () => expect(page).toHaveURL(/\/authorize\/\?client_id=/, { timeout: 3000 }));
-  });
 
   test("the shopper sees which shop holds the pass they gave at checkout", promise("Businesses holding access", "dashboard, pass detail"), async ({ world, notYet }) => {
     const { mara } = await anOrder(world);
@@ -264,8 +240,8 @@ test.describe("known gap", { tag: "@gap" }, () => {
       // Meanwhile the customer's month runs out. It takes nothing but a link of theirs that others open.
       const link = await issuePass(mara, home.id, { scope: "verify" });
       let opened = 0;
-      while (opened < 60 && (await api("GET", `/api/v1/resolve/${link.token}`)).status === 200) opened++;
-      expect(opened).toBe(49); // the shop's read at checkout was the first of the fifty
+      while (opened < 300 && (await api("GET", `/api/v1/resolve/${link.token}`)).status === 200) opened++;
+      expect(opened).toBe(249); // the shop's read at checkout was the first of the 250
 
       // Every read and scan by a business is counted against the customer. The courier stands at the door and is told to upgrade.
       await notYet(/402 resolution limit reached/, async () => {

@@ -15,6 +15,7 @@ const PAGES = [
   { path: "/register/", title: /AddrPass/, heading: "Create an account" },
   { path: "/forgot/", title: /AddrPass/, heading: "Reset password" },
   { path: "/resolve/", title: /AddrPass/, heading: "No pass in this link" },
+  { path: "/request/", title: /AddrPass/, heading: "No request in this link" },
 ];
 
 /** Everything that went wrong while a page loaded: script errors, console errors and requests that failed. */
@@ -196,7 +197,8 @@ test("the pricing page states the limits of each plan", async ({ world }) => {
   // The same numbers the limit tests hold the product to.
   await expect(row("Addresses")).toHaveText(["3", "Unlimited", "Unlimited"]);
   await expect(row("Active passes")).toHaveText(["10", "Unlimited", "Unlimited"]);
-  await expect(row("Resolutions a month")).toHaveText(["50", "1,000", "10,000"]);
+  await expect(row("Resolutions a month")).toHaveText(["250", "1,000", "10,000"]);
+  await expect(row("Address requests")).toHaveText(["3 open, 100 answers each", "Unlimited", "Unlimited"]);
   await expect(row("At the limit")).toHaveText(["Requests are refused", "Billed as overage", "Billed as overage"]);
 });
 

@@ -106,6 +106,8 @@ function PassDetail({ share, address, onChanged }: { share: api.Share; address?:
   const [logs, setLogs] = useState<api.AccessLog[] | null>(null);
   const [confirm, setConfirm] = useState<null | "revoke" | "delete">(null);
   const st = passStatus(share);
+  // An answer to an address request: readable by one person, not by link.
+  const held = Boolean(share.request_id || share.held_by);
 
   useEffect(() => {
     if (!token) return;
@@ -119,20 +121,32 @@ function PassDetail({ share, address, onChanged }: { share: api.Share; address?:
         <h2 className="text-lg font-extrabold">{address?.label || address?.line1 || "Pass"}</h2>
         <span className={`status ${st.cls}`}>{st.text}</span>
       </div>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={api.getQRCodeURL(share.token)} alt="QR code of this pass" width={168} height={168} className="self-center rounded-xl border border-line p-2" />
-      <CopyField label="Pass link" value={api.passURL(share.token)} />
+      {held ? (
+        <p className="rounded-xl bg-surface-2 px-3.5 py-3 text-sm">
+          <span className="block font-bold">Held by {share.held_by || "the person who asked"}</span>
+          <span className="block text-fg-2">
+            {share.request_title ? `Your answer to "${share.request_title}". ` : "Your answer to an address request. "}
+            Only they can read it, signed in. It has no link.
+          </span>
+        </p>
+      ) : (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={api.getQRCodeURL(share.token)} alt="QR code of this pass" width={168} height={168} className="self-center rounded-xl border border-line p-2" />
+          <CopyField label="Pass link" value={api.passURL(share.token)} />
+        </>
+      )}
       <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
         {[
           ["Scope", SCOPE_NAME[share.scope] ?? share.scope],
-          ["PIN", share.has_pin ? "Required" : "None"],
+          held ? ["Shared", fmt(share.created_at)] : ["PIN", share.has_pin ? "Required" : "None"],
           ["Expires", share.expires_at ? fmt(share.expires_at) : "Never"],
           ["Reads", share.max_accesses != null ? `${share.access_count} of ${share.max_accesses}` : String(share.access_count)],
         ].map(([k, v]) => (
           <div key={k}><dt className="text-fg-3">{k}</dt><dd className="font-bold">{v}</dd></div>
         ))}
       </dl>
-      <Holders share={share} />
+      {!held && <Holders share={share} />}
       <div>
         <h3 className="label mb-2 text-fg-3">Access log</h3>
         {logs === null ? (
@@ -151,7 +165,7 @@ function PassDetail({ share, address, onChanged }: { share: api.Share; address?:
       {confirm === "revoke" && (
         <Confirm
           title="Revoke this pass?"
-          body="Everyone holding it loses access at once, including businesses it was passed on to. This cannot be undone."
+          body={held ? `${share.held_by || "The person who asked"} loses access at once. You can answer their request again later.` : "Everyone holding it loses access at once, including businesses it was passed on to. This cannot be undone."}
           action="Revoke pass"
           onCancel={() => setConfirm(null)}
           onConfirm={async () => {
@@ -236,6 +250,7 @@ export default function PassesPage() {
                           <button type="button" className="min-h-11 text-left font-extrabold underline decoration-line underline-offset-4 hover:decoration-ink" aria-pressed={selected === s.id} onClick={() => setSelected(s.id)}>
                             {a?.label || a?.line1 || "Address"}
                           </button>
+                          {(s.request_id || s.held_by) && <span className="block text-[12.5px] font-medium text-fg-3">Held by {s.held_by || "the person who asked"}</span>}
                         </th>
                         <td className="!align-middle">{SCOPE_NAME[s.scope] ?? s.scope}</td>
                         <td className="!align-middle"><span className={`status ${st.cls}`}>{st.text}</span></td>

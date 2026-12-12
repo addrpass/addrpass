@@ -12,10 +12,10 @@ import (
 
 // Plan limits
 var PlanLimits = map[string]PlanConfig{
-	"free":       {Addresses: 3, Shares: 10, ResolutionsPerMonth: 50, HardLimit: true},
-	"pro":        {Addresses: -1, Shares: -1, ResolutionsPerMonth: 1000, HardLimit: false},
-	"business":   {Addresses: -1, Shares: -1, ResolutionsPerMonth: 10000, HardLimit: false},
-	"enterprise": {Addresses: -1, Shares: -1, ResolutionsPerMonth: -1, HardLimit: false},
+	"free":       {Addresses: 3, Shares: 10, ResolutionsPerMonth: 250, HardLimit: true, OpenRequests: 3, RequestAnswers: 100},
+	"pro":        {Addresses: -1, Shares: -1, ResolutionsPerMonth: 1000, HardLimit: false, OpenRequests: -1, RequestAnswers: -1},
+	"business":   {Addresses: -1, Shares: -1, ResolutionsPerMonth: 10000, HardLimit: false, OpenRequests: -1, RequestAnswers: -1},
+	"enterprise": {Addresses: -1, Shares: -1, ResolutionsPerMonth: -1, HardLimit: false, OpenRequests: -1, RequestAnswers: -1},
 }
 
 type PlanConfig struct {
@@ -23,6 +23,8 @@ type PlanConfig struct {
 	Shares              int  // -1 = unlimited
 	ResolutionsPerMonth int  // -1 = unlimited
 	HardLimit           bool // true = reject when over limit; false = allow and bill overage
+	OpenRequests        int  // address requests open at one time; -1 = unlimited
+	RequestAnswers      int  // answers one address request can hold; -1 = unlimited
 }
 
 type BillingService struct {
@@ -59,8 +61,18 @@ var ErrResolutionLimit = errors.New("monthly resolution limit reached")
 // ErrResolutionLimit is returned. Token resolutions and courier scans both
 // go through here.
 func consumeResolution(ctx context.Context, tx pgx.Tx, ownerID string) error {
+	return consumeResolutions(ctx, tx, ownerID, 1)
+}
+
+// consumeResolutions counts n resolutions against a user's monthly quota, all
+// or nothing: on a hard-limit plan without room for all n, nothing is written.
+// Reads of address-request answers are counted here against the collector.
+func consumeResolutions(ctx context.Context, tx pgx.Tx, userID string, n int) error {
+	if n <= 0 {
+		return nil
+	}
 	var plan string
-	if err := tx.QueryRow(ctx, `SELECT plan FROM users WHERE id = $1`, ownerID).Scan(&plan); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT plan FROM users WHERE id = $1`, userID).Scan(&plan); err != nil {
 		return err
 	}
 
@@ -68,19 +80,19 @@ func consumeResolution(ctx context.Context, tx pgx.Tx, ownerID string) error {
 	if cfg, ok := PlanLimits[plan]; ok && cfg.HardLimit && cfg.ResolutionsPerMonth >= 0 {
 		limit = cfg.ResolutionsPerMonth
 	}
-	if limit == 0 {
+	if limit >= 0 && n > limit {
 		return ErrResolutionLimit
 	}
 
 	var count int
 	err := tx.QueryRow(ctx,
 		`INSERT INTO usage_records (user_id, month, resolutions)
-		 VALUES ($1, $2, 1)
+		 VALUES ($1, $2, $4)
 		 ON CONFLICT (user_id, month)
-		 DO UPDATE SET resolutions = usage_records.resolutions + 1
-		 WHERE $3::int < 0 OR usage_records.resolutions < $3::int
+		 DO UPDATE SET resolutions = usage_records.resolutions + $4
+		 WHERE $3::int < 0 OR usage_records.resolutions + $4 <= $3::int
 		 RETURNING resolutions`,
-		ownerID, CurrentMonth(), limit,
+		userID, CurrentMonth(), limit, n,
 	).Scan(&count)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrResolutionLimit
@@ -134,6 +146,7 @@ type UsageRecord struct {
 var (
 	ErrAddressLimit = errors.New("address limit reached for your plan")
 	ErrShareLimit   = errors.New("pass limit reached for your plan")
+	ErrRequestLimit = errors.New("open request limit reached for your plan")
 )
 
 // planConfig returns the limits of a plan. A plan this table does not know is
@@ -172,10 +185,42 @@ func countAddresses(ctx context.Context, q querier, userID string) (int, error) 
 
 // countShares is what counts against the pass allowance: shares that have not
 // been revoked, including the ones created through the OAuth consent flow.
+// A pass that answers an address request is not counted: its limits are the
+// collector's, not the answerer's.
 func countShares(ctx context.Context, q querier, userID string) (int, error) {
 	var n int
-	err := q.QueryRow(ctx, `SELECT COUNT(*) FROM shares WHERE user_id = $1 AND active = TRUE`, userID).Scan(&n)
+	err := q.QueryRow(ctx,
+		`SELECT COUNT(*) FROM shares WHERE user_id = $1 AND active = TRUE AND request_id IS NULL`, userID).Scan(&n)
 	return n, err
+}
+
+// openRequestSQL is true for an address request that still takes answers.
+const openRequestSQL = `closed_at IS NULL AND (closes_at IS NULL OR closes_at > NOW())`
+
+func countOpenRequests(ctx context.Context, q querier, userID string) (int, error) {
+	var n int
+	err := q.QueryRow(ctx, `SELECT COUNT(*) FROM address_requests WHERE user_id = $1 AND `+openRequestSQL, userID).Scan(&n)
+	return n, err
+}
+
+// requestAllowance returns ErrRequestLimit when the user's plan has no room
+// for another open address request.
+func requestAllowance(ctx context.Context, q querier, userID string, lock bool) error {
+	cfg, err := userPlanConfig(ctx, q, userID, lock)
+	if err != nil {
+		return err
+	}
+	if cfg.OpenRequests < 0 {
+		return nil
+	}
+	n, err := countOpenRequests(ctx, q, userID)
+	if err != nil {
+		return err
+	}
+	if n >= cfg.OpenRequests {
+		return ErrRequestLimit
+	}
+	return nil
 }
 
 // addressAllowance returns ErrAddressLimit when the user's plan has no room
@@ -242,6 +287,10 @@ type Allowance struct {
 	AddressesLimit int
 	SharesUsed     int
 	SharesLimit    int
+	// Address requests open now, and how many answers each may hold.
+	RequestsOpen        int
+	RequestsLimit       int
+	RequestAnswersLimit int
 }
 
 // GetAllowance counts the user's addresses and passes the same way the limit
@@ -251,7 +300,16 @@ func (s *BillingService) GetAllowance(ctx context.Context, userID string) (*Allo
 	if err != nil {
 		return nil, err
 	}
-	a := Allowance{AddressesLimit: cfg.Addresses, SharesLimit: cfg.Shares}
+	a := Allowance{
+		AddressesLimit: cfg.Addresses, SharesLimit: cfg.Shares,
+		RequestsLimit: cfg.OpenRequests, RequestAnswersLimit: cfg.RequestAnswers,
+	}
+	if a.RequestsLimit < 0 {
+		a.RequestsLimit = -1
+	}
+	if a.RequestAnswersLimit < 0 {
+		a.RequestAnswersLimit = -1
+	}
 	if a.AddressesLimit < 0 {
 		a.AddressesLimit = -1
 	}
@@ -262,6 +320,9 @@ func (s *BillingService) GetAllowance(ctx context.Context, userID string) (*Allo
 		return nil, err
 	}
 	if a.SharesUsed, err = countShares(ctx, s.db, userID); err != nil {
+		return nil, err
+	}
+	if a.RequestsOpen, err = countOpenRequests(ctx, s.db, userID); err != nil {
 		return nil, err
 	}
 	return &a, nil
