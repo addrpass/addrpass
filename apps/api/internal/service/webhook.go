@@ -8,36 +8,188 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log"
+	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
+	"strings"
+	"sync"
+	"syscall"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/addrpass/addrpass/apps/api/internal/model"
 )
 
-var ErrWebhookNotFound = errors.New("webhook not found")
+var (
+	ErrWebhookNotFound     = errors.New("webhook not found")
+	ErrWebhookInvalidURL   = errors.New("invalid webhook url")
+	ErrWebhookInvalidEvent = errors.New("unknown webhook event")
+	ErrWebhookBlockedAddr  = errors.New("webhook destination is not a public address")
+)
+
+// webhookEvents are the event names a webhook can subscribe to.
+var webhookEvents = map[string]bool{
+	model.WebhookEventAccess:    true,
+	model.WebhookEventScan:      true,
+	model.WebhookEventDelivered: true,
+}
+
+// WebhookOptions relaxes the delivery guards for non-production use.
+type WebhookOptions struct {
+	// AllowInsecureHTTP permits http:// URLs (development only).
+	AllowInsecureHTTP bool
+	// AllowPrivateNetworks disables the SSRF address guard. It exists for
+	// tests that deliver to a local listener and must never be set by the server.
+	AllowPrivateNetworks bool
+}
 
 type WebhookService struct {
 	db     *pgxpool.Pool
 	client *http.Client
+	opts   WebhookOptions
+	wg     sync.WaitGroup
 }
 
-func NewWebhookService(db *pgxpool.Pool) *WebhookService {
+func NewWebhookService(db *pgxpool.Pool, opts WebhookOptions) *WebhookService {
+	dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
+	if !opts.AllowPrivateNetworks {
+		// Control runs after DNS resolution, on the exact IP about to be
+		// connected to, so a hostname that resolves (or re-resolves) to an
+		// internal address cannot slip past the check.
+		dialer.Control = func(network, address string, _ syscall.RawConn) error {
+			return checkDialAddress(address)
+		}
+	}
 	return &WebhookService{
-		db: db,
+		db:   db,
+		opts: opts,
 		client: &http.Client{
 			Timeout: 10 * time.Second,
+			Transport: &http.Transport{
+				Proxy:                 nil, // never route webhook traffic through an ambient proxy
+				DialContext:           dialer.DialContext,
+				TLSHandshakeTimeout:   5 * time.Second,
+				ResponseHeaderTimeout: 10 * time.Second,
+				MaxIdleConns:          10,
+				IdleConnTimeout:       30 * time.Second,
+			},
+			// Redirects are not followed: the registered URL is the destination.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}
 }
 
+// blockedPrefixes are ranges that are never a legitimate webhook destination
+// and that netip's classification helpers do not already cover.
+var blockedPrefixes = func() []netip.Prefix {
+	var out []netip.Prefix
+	for _, p := range []string{
+		"0.0.0.0/8",       // "this network"
+		"100.64.0.0/10",   // carrier-grade NAT
+		"192.0.0.0/24",    // IETF protocol assignments
+		"192.0.2.0/24",    // documentation
+		"198.18.0.0/15",   // benchmarking
+		"198.51.100.0/24", // documentation
+		"203.0.113.0/24",  // documentation
+		"240.0.0.0/4",     // reserved, includes broadcast
+		"64:ff9b::/96",    // NAT64, can map onto internal IPv4
+		"64:ff9b:1::/48",  // local-use NAT64
+		"2001:db8::/32",   // documentation
+		"2002::/16",       // 6to4, embeds an IPv4 address
+	} {
+		out = append(out, netip.MustParsePrefix(p))
+	}
+	return out
+}()
+
+// isBlockedAddr reports whether ip is loopback, private, link-local (which
+// includes the 169.254.169.254 cloud metadata address), CGNAT, multicast,
+// unspecified or otherwise not a public unicast address.
+func isBlockedAddr(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if !ip.IsValid() || ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() ||
+		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() ||
+		ip.IsMulticast() {
+		return true
+	}
+	for _, p := range blockedPrefixes {
+		if p.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func checkDialAddress(address string) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return ErrWebhookBlockedAddr
+	}
+	// Drop an IPv6 zone ("fe80::1%en0") before parsing.
+	if i := strings.IndexByte(host, '%'); i >= 0 {
+		host = host[:i]
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil || isBlockedAddr(ip) {
+		return fmt.Errorf("%w: %s", ErrWebhookBlockedAddr, host)
+	}
+	return nil
+}
+
+// ValidateURL checks a webhook URL when it is registered and again before
+// every delivery: https only (http allowed in development), no credentials
+// in the URL, and no literal internal address. Hostnames are additionally
+// checked at dial time, after DNS resolution.
+func (s *WebhookService) ValidateURL(raw string) error {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ErrWebhookInvalidURL
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		if !s.opts.AllowInsecureHTTP {
+			return fmt.Errorf("%w: must use https", ErrWebhookInvalidURL)
+		}
+	default:
+		return fmt.Errorf("%w: must use https", ErrWebhookInvalidURL)
+	}
+	host := u.Hostname()
+	if host == "" || u.User != nil {
+		return ErrWebhookInvalidURL
+	}
+	if s.opts.AllowPrivateNetworks {
+		return nil
+	}
+	lower := strings.TrimSuffix(strings.ToLower(host), ".")
+	if lower == "localhost" || strings.HasSuffix(lower, ".localhost") || strings.HasSuffix(lower, ".internal") || strings.HasSuffix(lower, ".local") {
+		return fmt.Errorf("%w: %s", ErrWebhookBlockedAddr, host)
+	}
+	if ip, err := netip.ParseAddr(host); err == nil && isBlockedAddr(ip) {
+		return fmt.Errorf("%w: %s", ErrWebhookBlockedAddr, host)
+	}
+	return nil
+}
+
 func (s *WebhookService) Create(ctx context.Context, userID string, req model.CreateWebhookRequest) (*model.Webhook, error) {
+	req.URL = strings.TrimSpace(req.URL)
+	if err := s.ValidateURL(req.URL); err != nil {
+		return nil, err
+	}
+
 	events := req.Events
 	if len(events) == 0 {
-		events = []string{"access"}
+		events = []string{model.WebhookEventAccess}
+	}
+	for _, e := range events {
+		if !webhookEvents[e] {
+			return nil, fmt.Errorf("%w: %q", ErrWebhookInvalidEvent, e)
+		}
 	}
 
 	// Generate webhook signing secret
@@ -95,48 +247,84 @@ func (s *WebhookService) Delete(ctx context.Context, userID, webhookID string) e
 	return nil
 }
 
-// DispatchAccessEvent fires webhooks for the share owner when their address is accessed.
-// Called asynchronously (in a goroutine) from the resolve handler.
-func (s *WebhookService) DispatchAccessEvent(shareOwnerID string, event model.AccessEvent) {
+// Dispatch sends an event to every active webhook of the share owner that
+// subscribed to it. It returns immediately; deliveries run in the background
+// and can be awaited with Wait.
+func (s *WebhookService) Dispatch(ownerID, event string, data interface{}) {
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		s.dispatch(ownerID, event, data)
+	}()
+}
+
+// Wait blocks until every in-flight dispatch has finished (shutdown, tests).
+func (s *WebhookService) Wait() { s.wg.Wait() }
+
+func (s *WebhookService) dispatch(ownerID, event string, data interface{}) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	rows, err := s.db.Query(ctx,
 		`SELECT id, url, secret FROM webhooks
-		 WHERE user_id = $1 AND active = TRUE AND 'access' = ANY(events)`,
-		shareOwnerID,
+		 WHERE user_id = $1 AND active = TRUE AND $2 = ANY(events)`,
+		ownerID, event,
 	)
 	if err != nil {
+		log.Printf("webhook dispatch (%s): %v", event, err)
 		return
 	}
-	defer rows.Close()
-
-	payload := model.WebhookEvent{
-		Event:     "access",
-		Timestamp: time.Now().UTC(),
-		Data:      event,
-	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return
-	}
-
+	type target struct{ id, url, secret string }
+	var targets []target
 	for rows.Next() {
-		var whID, url, secret string
-		if err := rows.Scan(&whID, &url, &secret); err != nil {
+		var t target
+		if err := rows.Scan(&t.id, &t.url, &t.secret); err != nil {
+			log.Printf("webhook dispatch (%s): %v", event, err)
 			continue
 		}
-		go s.deliver(whID, url, secret, "access", body)
+		targets = append(targets, t)
 	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		log.Printf("webhook dispatch (%s): %v", event, err)
+	}
+	if len(targets) == 0 {
+		return
+	}
+
+	body, err := json.Marshal(model.WebhookEvent{Event: event, Timestamp: time.Now().UTC(), Data: data})
+	if err != nil {
+		log.Printf("webhook dispatch (%s): %v", event, err)
+		return
+	}
+
+	var wg sync.WaitGroup
+	for _, t := range targets {
+		wg.Add(1)
+		go func(t target) {
+			defer wg.Done()
+			s.deliver(t.id, t.url, t.secret, event, body)
+		}(t)
+	}
+	wg.Wait()
 }
 
 func (s *WebhookService) deliver(webhookID, url, secret, event string, body []byte) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
+	// Re-validated on every delivery: webhooks registered before the guard
+	// existed may still point at http:// or internal URLs.
+	if err := s.ValidateURL(url); err != nil {
+		s.recordDelivery(webhookID, event, body, 0, err.Error(), false)
+		s.incrementFailure(webhookID)
+		return
+	}
+
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
 	if err != nil {
 		s.recordDelivery(webhookID, event, body, 0, err.Error(), false)
+		s.incrementFailure(webhookID)
 		return
 	}
 
@@ -198,17 +386,4 @@ func computeSignature(payload []byte, secret string) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(payload)
 	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
-}
-
-// GetByShareOwner finds the share owner's user_id for a given share_id
-func (s *WebhookService) GetShareOwnerID(ctx context.Context, shareID string) (string, error) {
-	var userID string
-	err := s.db.QueryRow(ctx, `SELECT user_id FROM shares WHERE id = $1`, shareID).Scan(&userID)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", ErrShareNotFound
-		}
-		return "", err
-	}
-	return userID, nil
 }

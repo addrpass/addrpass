@@ -19,27 +19,43 @@ func NewDelegationHandler(delegations *service.DelegationService) *DelegationHan
 	return &DelegationHandler{delegations: delegations}
 }
 
-// CreateByUser — share owner delegates to a business
-func (h *DelegationHandler) CreateByUser(w http.ResponseWriter, r *http.Request) {
-	userID := middleware.GetUserID(r.Context())
-
+// Create — delegates a share to a business. The caller is either the share
+// owner (user token) or a business that already holds a grant on the share
+// and passes on part of it (business token), e.g. retailer -> carrier.
+func (h *DelegationHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req model.CreateDelegationRequest
 	if err := readJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if req.ShareID == "" || req.ToBusinessID == "" {
-		writeError(w, http.StatusBadRequest, "share_id and to_business_id are required")
+	if (req.ShareID == "" && req.ShareToken == "") || req.ToBusinessID == "" {
+		writeError(w, http.StatusBadRequest, "share_id (or share_token) and to_business_id are required")
 		return
 	}
 
-	d, err := h.delegations.CreateByUser(r.Context(), userID, req)
+	var d *model.Delegation
+	var err error
+	if biz := middleware.GetBusiness(r.Context()); biz != nil {
+		d, err = h.delegations.CreateByBusiness(r.Context(), biz, req)
+	} else {
+		d, err = h.delegations.CreateByUser(r.Context(), middleware.GetUserID(r.Context()), req)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrShareNotFound):
 			writeError(w, http.StatusNotFound, "share not found")
+		case errors.Is(err, service.ErrBusinessNotFound):
+			writeError(w, http.StatusNotFound, "business not found")
+		case errors.Is(err, service.ErrShareRevoked), errors.Is(err, service.ErrShareExpired):
+			writeError(w, http.StatusGone, "share is no longer active")
+		case errors.Is(err, service.ErrNotDelegated), errors.Is(err, service.ErrDelegationExpired), errors.Is(err, service.ErrDelegationMaxHits):
+			writeError(w, http.StatusForbidden, "business is not delegated for this share")
 		case errors.Is(err, service.ErrCannotDelegateUp):
 			writeError(w, http.StatusBadRequest, "cannot delegate higher scope than the share")
+		case errors.Is(err, service.ErrInvalidScope):
+			writeError(w, http.StatusBadRequest, "invalid scope")
+		case errors.Is(err, service.ErrScanNeedsAuthenticatedShare):
+			writeError(w, http.StatusBadRequest, "scan_scope requires a share with access_type \"authenticated\"")
 		default:
 			writeError(w, http.StatusInternalServerError, "failed to create delegation")
 		}

@@ -1,38 +1,111 @@
 package config
 
 import (
+	"errors"
+	"fmt"
+	"log"
 	"os"
-	"strconv"
+	"strings"
+
+	"github.com/addrpass/addrpass/apps/api/internal/vault"
 )
+
+const (
+	EnvDevelopment = "development"
+
+	// Fixed values that are only ever used when APP_ENV=development.
+	devJWTSecret  = "dev-secret-change-in-production"
+	devAddressKEK = "ZGV2LW9ubHktYWRkcnBhc3Mta2VrLTMyLWJ5dGVzISE=" // "dev-only-addrpass-kek-32-bytes!!"
+
+	defaultWebOrigin = "https://addrpass.com"
+	devWebOrigin     = "http://localhost:3000"
+)
+
+// Placeholder secrets that must never be accepted outside development.
+var placeholderSecrets = map[string]bool{
+	devJWTSecret:              true,
+	"change-me-in-production": true,
+}
 
 type Config struct {
 	Port        string
 	DatabaseURL string
 	JWTSecret   string
 	BaseURL     string
+	AppEnv      string
+	AddressKEK  []byte
+	CORSOrigins []string
 }
 
-func Load() *Config {
-	return &Config{
+func (c *Config) IsDevelopment() bool { return c.AppEnv == EnvDevelopment }
+
+// Load reads configuration from the environment. Outside development it
+// refuses to proceed without JWT_SECRET and ADDRESS_KEK.
+func Load() (*Config, error) {
+	cfg := &Config{
 		Port:        getEnv("PORT", "8080"),
 		DatabaseURL: getEnv("DATABASE_URL", "postgres://addrpass:addrpass@localhost:5432/addrpass?sslmode=disable"),
-		JWTSecret:   getEnv("JWT_SECRET", "dev-secret-change-in-production"),
-		BaseURL:     getEnv("BASE_URL", "http://localhost:8080"),
+		BaseURL:     strings.TrimRight(getEnv("BASE_URL", "http://localhost:8080"), "/"),
+		AppEnv:      strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV"))),
+		JWTSecret:   os.Getenv("JWT_SECRET"),
 	}
+	dev := cfg.IsDevelopment()
+
+	if cfg.JWTSecret == "" {
+		if !dev {
+			return nil, errors.New("JWT_SECRET is required (set APP_ENV=development to use a fixed development secret)")
+		}
+		log.Println("WARNING: JWT_SECRET not set, using the fixed development secret. Never run like this in production.")
+		cfg.JWTSecret = devJWTSecret
+	} else if !dev && placeholderSecrets[cfg.JWTSecret] {
+		return nil, errors.New("JWT_SECRET is set to a placeholder value; generate a real secret")
+	}
+
+	kek := os.Getenv("ADDRESS_KEK")
+	if kek == "" {
+		if !dev {
+			return nil, errors.New("ADDRESS_KEK is required: base64 of 32 random bytes (set APP_ENV=development to use a fixed development key)")
+		}
+		log.Println("WARNING: ADDRESS_KEK not set, using the fixed development key. Never run like this in production.")
+		kek = devAddressKEK
+	} else if !dev && kek == devAddressKEK {
+		return nil, errors.New("ADDRESS_KEK is set to the development key; generate a real key")
+	}
+	key, err := vault.ParseKEK(kek)
+	if err != nil {
+		return nil, fmt.Errorf("ADDRESS_KEK: %w", err)
+	}
+	cfg.AddressKEK = key
+
+	cfg.CORSOrigins = parseOrigins(os.Getenv("CORS_ORIGINS"))
+	if len(cfg.CORSOrigins) == 0 {
+		cfg.CORSOrigins = []string{defaultWebOrigin}
+		if dev {
+			cfg.CORSOrigins = append(cfg.CORSOrigins, devWebOrigin)
+		}
+	}
+	for _, o := range cfg.CORSOrigins {
+		if o == "*" {
+			return nil, errors.New("CORS_ORIGINS must list explicit origins; \"*\" is not allowed for credentialed endpoints")
+		}
+	}
+
+	return cfg, nil
+}
+
+func parseOrigins(raw string) []string {
+	var out []string
+	for _, o := range strings.Split(raw, ",") {
+		if o = strings.TrimRight(strings.TrimSpace(o), "/"); o != "" {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 func getEnv(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
-	}
-	return fallback
-}
-
-func getEnvInt(key string, fallback int) int {
-	if v := os.Getenv(key); v != "" {
-		if i, err := strconv.Atoi(v); err == nil {
-			return i
-		}
 	}
 	return fallback
 }

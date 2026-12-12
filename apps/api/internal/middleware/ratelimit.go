@@ -7,8 +7,8 @@ import (
 )
 
 type visitor struct {
-	count    int
-	resetAt  time.Time
+	count   int
+	resetAt time.Time
 }
 
 type RateLimiter struct {
@@ -36,10 +36,9 @@ func NewRateLimiter(limit int, window time.Duration) *RateLimiter {
 
 func (rl *RateLimiter) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ip := r.RemoteAddr
-		if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-			ip = fwd
-		}
+		// Keyed on the real client address; a forged X-Forwarded-For cannot
+		// be used to dodge the limit or to exhaust someone else's.
+		ip := ClientIP(r)
 
 		if !rl.allow(ip) {
 			w.Header().Set("Content-Type", "application/json")

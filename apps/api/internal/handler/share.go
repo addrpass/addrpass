@@ -2,28 +2,31 @@ package handler
 
 import (
 	"errors"
+	"log"
 	"net/http"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/golang-jwt/jwt/v5"
 	qrcode "github.com/skip2/go-qrcode"
 
 	"github.com/addrpass/addrpass/apps/api/internal/middleware"
 	"github.com/addrpass/addrpass/apps/api/internal/model"
 	"github.com/addrpass/addrpass/apps/api/internal/service"
+	"github.com/addrpass/addrpass/apps/api/internal/token"
 )
+
+// PinHeader carries the share PIN on resolve requests. The PIN is never
+// accepted in the URL, where it would end up in logs, history and referrers.
+const PinHeader = "X-AddrPass-Pin"
 
 type ShareHandler struct {
 	shares    *service.ShareService
 	webhooks  *service.WebhookService
-	billing   *service.BillingService
-	baseURL   string
+	webURL    string
 	jwtSecret string
 }
 
-func NewShareHandler(shares *service.ShareService, webhooks *service.WebhookService, billing *service.BillingService, baseURL, jwtSecret string) *ShareHandler {
-	return &ShareHandler{shares: shares, webhooks: webhooks, billing: billing, baseURL: baseURL, jwtSecret: jwtSecret}
+func NewShareHandler(shares *service.ShareService, webhooks *service.WebhookService, jwtSecret string) *ShareHandler {
+	return &ShareHandler{shares: shares, webhooks: webhooks, webURL: "https://addrpass.com", jwtSecret: jwtSecret}
 }
 
 func (h *ShareHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -41,13 +44,22 @@ func (h *ShareHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	share, err := h.shares.Create(r.Context(), userID, req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create share")
+		switch {
+		case errors.Is(err, service.ErrAddressNotFound):
+			writeError(w, http.StatusNotFound, "address not found")
+		case errors.Is(err, service.ErrInvalidPinFormat):
+			writeError(w, http.StatusBadRequest, "pin must be between 4 and 64 characters")
+		case errors.Is(err, service.ErrInvalidShare):
+			writeError(w, http.StatusBadRequest, "invalid access_type or scope")
+		default:
+			writeError(w, http.StatusInternalServerError, "failed to create share")
+		}
 		return
 	}
 
 	writeJSON(w, http.StatusCreated, map[string]interface{}{
 		"share": share,
-		"url":   "https://addrpass.com/resolve?t=" + share.Token,
+		"url":   h.webURL + "/resolve?t=" + share.Token,
 	})
 }
 
@@ -98,18 +110,19 @@ func (h *ShareHandler) Delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ShareHandler) Resolve(w http.ResponseWriter, r *http.Request) {
-	token := chi.URLParam(r, "token")
-	pin := r.URL.Query().Get("pin")
-	ip := r.RemoteAddr
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		ip = fwd
-	}
+	ip := middleware.ClientIP(r)
 	userAgent := r.Header.Get("User-Agent")
 
-	// Check if caller is an authenticated business
-	businessID, businessName := h.extractBusinessIdentity(r)
+	// A valid business token identifies the caller; anything else is anonymous.
+	business, _ := token.ParseBusiness(h.jwtSecret, token.Bearer(r))
 
-	result, err := h.shares.Resolve(r.Context(), token, pin, ip, userAgent, businessID, businessName)
+	result, err := h.shares.Resolve(r.Context(), service.ResolveRequest{
+		Token:     chi.URLParam(r, "token"),
+		Pin:       r.Header.Get(PinHeader),
+		IP:        ip,
+		UserAgent: userAgent,
+		Business:  business,
+	})
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrShareNotFound):
@@ -122,76 +135,47 @@ func (h *ShareHandler) Resolve(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusGone, "maximum accesses reached")
 		case errors.Is(err, service.ErrInvalidPin):
 			writeError(w, http.StatusForbidden, "invalid pin")
+		case errors.Is(err, service.ErrShareAuthRequired):
+			writeError(w, http.StatusUnauthorized, "this share requires business authentication")
+		case errors.Is(err, service.ErrNotDelegated):
+			writeError(w, http.StatusForbidden, "business is not delegated for this share")
+		case errors.Is(err, service.ErrDelegationExpired):
+			writeError(w, http.StatusGone, "delegation has expired")
+		case errors.Is(err, service.ErrDelegationMaxHits):
+			writeError(w, http.StatusGone, "delegation maximum accesses reached")
+		case errors.Is(err, service.ErrResolutionLimit):
+			writeError(w, http.StatusPaymentRequired, "resolution limit reached — upgrade your plan at addrpass.com/pricing")
 		default:
+			log.Printf("resolve: %v", err)
 			writeError(w, http.StatusInternalServerError, "failed to resolve share")
 		}
 		return
 	}
 
-	// Track usage and enforce limits
-	if h.billing != nil {
-		_, allowed, _ := h.billing.IncrementResolutions(r.Context(), result.OwnerID)
-		if !allowed {
-			writeError(w, http.StatusPaymentRequired, "resolution limit reached — upgrade your plan at addrpass.com/pricing")
-			return
-		}
+	businessName := ""
+	if business != nil {
+		businessName = business.Name
 	}
+	h.webhooks.Dispatch(result.OwnerID, model.WebhookEventAccess, model.AccessEvent{
+		ShareID:      result.ShareID,
+		Token:        result.Token,
+		IP:           ip,
+		UserAgent:    userAgent,
+		BusinessName: businessName,
+		Scope:        string(result.Scope),
+	})
 
-	// Dispatch webhook asynchronously
-	if h.webhooks != nil {
-		go h.webhooks.DispatchAccessEvent(result.OwnerID, model.AccessEvent{
-			ShareID:      result.ShareID,
-			Token:        result.Token,
-			IP:           ip,
-			UserAgent:    userAgent,
-			BusinessName: businessName,
-			Scope:        string(result.Scope),
-		})
-	}
-
+	// Addresses must never be cached by intermediaries.
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, model.ResolveResponse{
 		Address: result.Address,
 		Scope:   string(result.Scope),
 	})
 }
 
-// extractBusinessIdentity checks if the request has a business Bearer token
-// and returns the business ID and name. Returns empty strings for non-business callers.
-func (h *ShareHandler) extractBusinessIdentity(r *http.Request) (string, string) {
-	header := r.Header.Get("Authorization")
-	if header == "" {
-		return "", ""
-	}
-	parts := strings.SplitN(header, " ", 2)
-	if len(parts) != 2 || parts[0] != "Bearer" {
-		return "", ""
-	}
-
-	token, err := jwt.Parse(parts[1], func(t *jwt.Token) (interface{}, error) {
-		return []byte(h.jwtSecret), nil
-	})
-	if err != nil || !token.Valid {
-		return "", ""
-	}
-
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok {
-		return "", ""
-	}
-
-	tokenType, _ := claims["type"].(string)
-	if tokenType != "business" {
-		return "", ""
-	}
-
-	bizID, _ := claims["sub"].(string)
-	bizName, _ := claims["business_name"].(string)
-	return bizID, bizName
-}
-
 func (h *ShareHandler) QRCode(w http.ResponseWriter, r *http.Request) {
 	token := chi.URLParam(r, "token")
-	url := "https://addrpass.com/resolve?t=" + token
+	url := h.webURL + "/resolve?t=" + token
 
 	png, err := qrcode.Encode(url, qrcode.Medium, 512)
 	if err != nil {

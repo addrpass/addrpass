@@ -1,8 +1,18 @@
 openapi: 3.1.0
 info:
   title: AddrPass API
-  description: Privacy-first address management API. Store addresses, share via tokenized links and QR codes.
-  version: 0.1.0
+  description: |
+    Privacy-first address management API. Store addresses in an encrypted vault, share them via
+    tokenized links and QR codes, and hand parcels to carriers without handing over the address.
+
+    **Two kinds of bearer token.** User tokens (from register/login) and business tokens (from
+    `POST /api/v1/oauth/token`) are distinct: each carries its own audience and type, and neither is
+    accepted where the other is required. Operations marked `bearer` need a user token, operations
+    marked `businessBearer` need a business token.
+
+    **Addresses at rest.** The personal fields of an address are sealed with AES-256-GCM under a
+    per-user data key, which is itself wrapped by a server-side key. Only `label` is stored in the clear.
+  version: 0.2.0
   license:
     name: AGPL-3.0
     url: https://www.gnu.org/licenses/agpl-3.0.html
@@ -136,6 +146,9 @@ paths:
                 label:
                   type: string
                   example: Home
+                recipient:
+                  type: string
+                  description: Name of the person receiving deliveries
                 line1:
                   type: string
                 line2:
@@ -200,6 +213,8 @@ paths:
               properties:
                 label:
                   type: string
+                recipient:
+                  type: string
                 line1:
                   type: string
                 line2:
@@ -221,6 +236,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Address"
+        "400":
+          description: The update would leave line1, city, post_code or country empty
+        "404":
+          description: Not found
     delete:
       summary: Delete address
       operationId: deleteAddress
@@ -272,9 +291,19 @@ paths:
                   type: string
                   enum: [public, authenticated]
                   default: public
+                  description: |
+                    `public` shares resolve for anyone holding the token. `authenticated` shares
+                    resolve only for a business that holds a grant on the share (a delegation, or
+                    the business the share was created for by the OAuth consent flow).
+                scope:
+                  $ref: "#/components/schemas/Scope"
                 pin:
                   type: string
-                  description: Optional PIN to protect the share
+                  minLength: 4
+                  maxLength: 64
+                  description: |
+                    Optional PIN to protect the share. Stored only as a bcrypt hash and never
+                    returned; responses carry `has_pin` instead.
                 expires_at:
                   type: string
                   format: date-time
@@ -293,7 +322,11 @@ paths:
                     $ref: "#/components/schemas/Share"
                   url:
                     type: string
-                    example: https://api.addrpass.com/s/faM9_4ZyBEdv
+                    example: https://addrpass.com/resolve?t=faM9_4ZyBEdv-RKInfgLdk3K
+        "400":
+          description: Invalid access_type, scope or PIN length
+        "404":
+          description: The address does not exist or is not yours
 
   /api/v1/shares/{id}/revoke:
     patch:
@@ -342,6 +375,9 @@ paths:
           schema:
             type: string
             format: uuid
+      description: |
+        The owner's audit trail for a share, newest first (max 100): token resolutions, courier
+        scans (allowed and refused) and the delivery marker, each with the acting business.
       responses:
         "200":
           description: Access log list
@@ -357,32 +393,61 @@ paths:
       summary: Resolve share token to address
       operationId: resolveToken
       tags: [Public]
+      description: |
+        Returns the address narrowed to what the caller may see.
+
+        - Anonymous callers get the share's scope, for `public` shares only.
+        - A business (business bearer token) with a delegation gets the delegation's `scope`,
+          never more than the share's scope or the scopes of its API key. A carrier delegated
+          `zone` therefore only ever gets the zone here; the street address is reachable for it
+          solely through `POST /api/v1/labels/{reference}/scan` inside the delivery window.
+        - `authenticated` shares require a business token with a grant.
+
+        The PIN, if the share has one, is sent in the `X-AddrPass-Pin` header. It is **not** read
+        from the query string.
+
+        The expiry/max-access check, the owner's monthly quota, the access counters and the access
+        log entry are one transaction: a refused request (including `402`) consumes and logs nothing.
+        Open to any origin (CORS `*`, no credentials).
+      security:
+        - {}
+        - businessBearer: []
       parameters:
         - name: token
           in: path
           required: true
           schema:
             type: string
-        - name: pin
-          in: query
+        - name: X-AddrPass-Pin
+          in: header
+          required: false
+          description: PIN of the share, when it has one
           schema:
             type: string
       responses:
         "200":
           description: Address resolved
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  address:
-                    $ref: "#/components/schemas/Address"
+                $ref: "#/components/schemas/ResolveResponse"
+        "401":
+          description: The share is `authenticated` and no valid business token was presented
+        "402":
+          description: The owner's plan has reached its monthly resolution limit (nothing was counted)
         "403":
-          description: PIN required or invalid
+          description: PIN missing or invalid, or the business holds no grant on this share
         "404":
           description: Token not found
         "410":
-          description: Share expired, revoked, or max accesses reached
+          description: Share or delegation expired, revoked, delivered, or max accesses reached
+        "429":
+          description: Rate limit exceeded
 
   /api/v1/qr/{token}:
     get:
@@ -404,12 +469,471 @@ paths:
                 type: string
                 format: binary
 
+  /api/v1/oauth/token:
+    post:
+      summary: Obtain a business token
+      operationId: oauthToken
+      tags: [Business]
+      description: |
+        `client_credentials` (API key) returns a business token valid for 1 hour.
+        `authorization_code` (consent flow) returns a business token valid for 24 hours plus the
+        `share_token` of the `authenticated` share created for the business. Authorization codes
+        are single-use. Business tokens are not accepted on user endpoints.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grant_type, client_id, client_secret]
+              properties:
+                grant_type:
+                  type: string
+                  enum: [client_credentials, authorization_code]
+                client_id:
+                  type: string
+                client_secret:
+                  type: string
+                code:
+                  type: string
+                  description: authorization_code grant only
+                redirect_uri:
+                  type: string
+                  description: authorization_code grant only
+      responses:
+        "200":
+          description: Token issued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token:
+                    type: string
+                  token_type:
+                    type: string
+                    example: Bearer
+                  expires_in:
+                    type: integer
+                  scope:
+                    type: string
+                  share_token:
+                    type: string
+                    description: authorization_code grant only
+        "400":
+          description: Unsupported grant, or invalid/expired/used code
+        "401":
+          description: Invalid client credentials
+
+  /api/v1/webhooks:
+    get:
+      summary: List webhooks
+      operationId: listWebhooks
+      tags: [Webhooks]
+      security: [{ bearer: [] }]
+      responses:
+        "200":
+          description: Webhook list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Webhook"
+    post:
+      summary: Create webhook
+      operationId: createWebhook
+      tags: [Webhooks]
+      security: [{ bearer: [] }]
+      description: |
+        The URL must be `https` and must not point at a loopback, private, link-local, CGNAT or
+        cloud-metadata address. The same check is enforced again when connecting, on the resolved
+        IP, and redirects are not followed. Deliveries are signed: `X-AddrPass-Signature:
+        sha256=<hmac of the body with the webhook secret>` and carry `X-AddrPass-Event`.
+
+        Events: `access` (a token was resolved), `scan` (a courier scanned a label, allowed or
+        refused) and `delivered` (a label was marked delivered and the share expired).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  format: uri
+                  example: https://hooks.example.com/addrpass
+                events:
+                  type: array
+                  default: [access]
+                  items:
+                    type: string
+                    enum: [access, scan, delivered]
+      responses:
+        "201":
+          description: Webhook created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Webhook"
+        "400":
+          description: URL is not https, points at a non-public address, or an event is unknown
+
+  /api/v1/webhooks/{id}:
+    delete:
+      summary: Delete webhook
+      operationId: deleteWebhook
+      tags: [Webhooks]
+      security: [{ bearer: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted
+
+  /api/v1/delegations:
+    post:
+      summary: Delegate a share to a business
+      operationId: createDelegation
+      tags: [Delegations]
+      description: |
+        Called by the share owner (user token, `share_id`) or by a business that already holds a
+        grant on the share and passes part of it on (business token, `share_id` or `share_token`),
+        e.g. a retailer handing a parcel to a carrier. Nobody can delegate more than they hold.
+
+        `scope` is what the receiving business gets from `GET /api/v1/resolve/{token}`.
+        `scan_scope` additionally lets it read the address through a label scan inside the
+        delivery window; it requires a share with `access_type: authenticated`. A typical carrier
+        delegation is `scope: zone, scan_scope: delivery`.
+      security:
+        - bearer: []
+        - businessBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to_business_id]
+              properties:
+                share_id:
+                  type: string
+                  format: uuid
+                share_token:
+                  type: string
+                  description: Alternative to share_id
+                to_business_id:
+                  type: string
+                  format: uuid
+                scope:
+                  $ref: "#/components/schemas/Scope"
+                scan_scope:
+                  $ref: "#/components/schemas/Scope"
+                expires_at:
+                  type: string
+                  format: date-time
+                max_accesses:
+                  type: integer
+                  minimum: 1
+                note:
+                  type: string
+      responses:
+        "201":
+          description: Delegation created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Delegation"
+        "400":
+          description: Scope exceeds what the delegator holds, invalid scope, or scan_scope on a public share
+        "403":
+          description: The calling business holds no grant on the share
+        "404":
+          description: Share or target business not found
+        "410":
+          description: Share revoked or expired
+
+  /api/v1/shares/{shareId}/delegations:
+    get:
+      summary: List delegations of a share (owner)
+      operationId: listDelegations
+      tags: [Delegations]
+      security: [{ bearer: [] }]
+      parameters:
+        - name: shareId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Delegation list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Delegation"
+
+  /api/v1/delegations/{id}/revoke:
+    patch:
+      summary: Revoke a delegation (owner)
+      operationId: revokeDelegation
+      tags: [Delegations]
+      security: [{ bearer: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Revoked
+
+  /api/v1/labels:
+    post:
+      summary: Create a shipping label
+      operationId: createLabel
+      tags: [Labels]
+      description: |
+        A label carries a reference code and a zone code, never personal data. Its QR code encodes
+        only the reference code, not the share token.
+
+        Called by the share owner (user token, `share_id`) or by a business holding a grant on the
+        share (business token, `share_id` or `share_token`). Only a label created by a business can
+        be scanned, and only by that business; that business also sets the delivery window
+        (here or later with `PATCH`). The window may be at most 72 hours long.
+      security:
+        - bearer: []
+        - businessBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                share_id:
+                  type: string
+                  format: uuid
+                share_token:
+                  type: string
+                window_start:
+                  type: string
+                  format: date-time
+                  description: Business callers only; requires window_end
+                window_end:
+                  type: string
+                  format: date-time
+      responses:
+        "201":
+          description: Label created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LabelResponse"
+        "400":
+          description: Missing share reference or invalid delivery window
+        "403":
+          description: The calling business holds no (sufficient) grant on the share
+        "404":
+          description: Share not found
+        "410":
+          description: Share revoked or expired
+
+  /api/v1/labels/{reference}:
+    patch:
+      summary: Set the delivery window of a label
+      operationId: setLabelWindow
+      tags: [Labels]
+      security: [{ businessBearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/LabelReference"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [window_start, window_end]
+              properties:
+                window_start:
+                  type: string
+                  format: date-time
+                window_end:
+                  type: string
+                  format: date-time
+      responses:
+        "200":
+          description: Window set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LabelResponse"
+        "400":
+          description: Invalid window (unordered, already over, longer than 72 hours, or one end missing)
+        "403":
+          description: The label belongs to a different business
+        "404":
+          description: Label not found
+        "410":
+          description: Label already delivered
+
+  /api/v1/labels/{reference}/scan:
+    post:
+      summary: Courier scan — reveal the delivery address inside the window
+      operationId: scanLabel
+      tags: [Labels]
+      description: |
+        Called by the carrier's app when a courier scans the code on a parcel. Succeeds only when
+        all of the following hold: the caller is the business the label belongs to; that business
+        holds a live grant with a `scan_scope`; the share is active and unexpired; the label is not
+        delivered; and the current time is inside `[window_start, window_end)`.
+
+        Returns the address at the granted scan scope (`delivery`: recipient and street address,
+        no phone; `full` adds the phone).
+
+        Every scan of an existing label, allowed or refused, is written to the share's access log
+        with the business, the courier id and the outcome, and fires the `scan` webhook. An allowed
+        scan counts as a resolution exactly like a token resolve (monthly quota, access counters);
+        a refused scan consumes nothing.
+      security: [{ businessBearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/LabelReference"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [courier_id]
+              properties:
+                courier_id:
+                  type: string
+                  maxLength: 128
+                  description: The carrier's identifier for the courier performing the scan
+      responses:
+        "200":
+          description: Address revealed
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScanResponse"
+        "400":
+          description: courier_id missing
+        "401":
+          description: Missing or invalid business token
+        "402":
+          description: The owner's plan has reached its monthly resolution limit
+        "403":
+          description: |
+            Refused: label belongs to a different business, no grant / no scan grant, or outside
+            the delivery window (not open yet, or closed)
+        "404":
+          description: Label not found
+        "409":
+          description: The label has no delivery window yet
+        "410":
+          description: Label already delivered, or share/delegation revoked, expired or exhausted
+
+  /api/v1/labels/{reference}/delivered:
+    post:
+      summary: Mark a label delivered and expire the share
+      operationId: markLabelDelivered
+      tags: [Labels]
+      description: |
+        Sets `delivered_at` and expires the underlying share, which ends everything that hangs off
+        it at once: the retailer's token, every delegation and any further scan. Writes a
+        `delivered` entry to the access log and fires the `delivered` webhook. Idempotent: calling
+        it again returns the label unchanged.
+      security: [{ businessBearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/LabelReference"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                courier_id:
+                  type: string
+                  maxLength: 128
+      responses:
+        "200":
+          description: Delivered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LabelResponse"
+        "403":
+          description: The label belongs to a different business, or the business no longer holds a grant
+        "404":
+          description: Label not found
+
+  /api/v1/labels/{reference}/image:
+    get:
+      summary: Label image (PNG)
+      operationId: getLabelImage
+      tags: [Public]
+      description: QR code of the reference code. Contains no share token and no personal data.
+      parameters:
+        - $ref: "#/components/parameters/LabelReference"
+      responses:
+        "200":
+          description: Label PNG
+          headers:
+            X-Label-Reference:
+              schema:
+                type: string
+            X-Label-Zone:
+              schema:
+                type: string
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Label not found
+
 components:
   securitySchemes:
     bearer:
       type: http
       scheme: bearer
       bearerFormat: JWT
+      description: User token from /api/v1/auth/register or /api/v1/auth/login (audience `addrpass:user`)
+    businessBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Business token from /api/v1/oauth/token (audience `addrpass:business`)
+
+  parameters:
+    LabelReference:
+      name: reference
+      in: path
+      required: true
+      description: The label's reference code
+      schema:
+        type: string
+        example: AP-7X3K-9M2P
 
   schemas:
     User:
@@ -448,6 +972,8 @@ components:
           format: uuid
         label:
           type: string
+        recipient:
+          type: string
         line1:
           type: string
         line2:
@@ -483,8 +1009,11 @@ components:
         access_type:
           type: string
           enum: [public, authenticated]
-        pin:
-          type: string
+        scope:
+          $ref: "#/components/schemas/Scope"
+        has_pin:
+          type: boolean
+          description: Whether the share is PIN protected. The PIN itself is never returned.
         expires_at:
           type: string
           format: date-time
@@ -500,6 +1029,21 @@ components:
           type: string
           format: date-time
 
+    Scope:
+      type: string
+      enum: [full, delivery, zone, verify]
+      description: |
+        `full` everything; `delivery` recipient and street address without phone; `zone` city,
+        state, postal code and country; `verify` country only.
+
+    ResolveResponse:
+      type: object
+      properties:
+        address:
+          $ref: "#/components/schemas/Address"
+        scope:
+          $ref: "#/components/schemas/Scope"
+
     AccessLog:
       type: object
       properties:
@@ -509,12 +1053,162 @@ components:
         share_id:
           type: string
           format: uuid
+        event:
+          type: string
+          enum: [resolve, scan, delivered]
+        outcome:
+          type: string
+          enum: [allowed, refused]
+        reason:
+          type: string
+          description: |
+            Set on refused scans: wrong_business, already_delivered, share_revoked, share_expired,
+            max_accesses_reached, not_delegated, delegation_expired,
+            delegation_max_accesses_reached, scan_not_granted, window_not_set, window_not_open,
+            window_closed, resolution_limit_reached
         ip:
           type: string
         user_agent:
           type: string
         country:
           type: string
+        business_id:
+          type: string
+          format: uuid
+          description: The business that acted, when the caller presented a business token
+        business_name:
+          type: string
+        courier_id:
+          type: string
+          description: Courier identifier supplied by the carrier (scan and delivered events)
+        label_reference:
+          type: string
         access_at:
+          type: string
+          format: date-time
+
+    Delegation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        share_id:
+          type: string
+          format: uuid
+        from_business_id:
+          type: string
+          format: uuid
+          description: Empty when the share owner created the delegation
+        to_business_id:
+          type: string
+          format: uuid
+        scope:
+          $ref: "#/components/schemas/Scope"
+        scan_scope:
+          $ref: "#/components/schemas/Scope"
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        max_accesses:
+          type: integer
+          nullable: true
+        access_count:
+          type: integer
+        active:
+          type: boolean
+        note:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    Label:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        share_id:
+          type: string
+          format: uuid
+        business_id:
+          type: string
+          format: uuid
+          description: The business that created the label and may scan it
+        reference_code:
+          type: string
+          example: AP-7X3K-9M2P
+        zone_code:
+          type: string
+          example: DE-BER-101
+        format:
+          type: string
+        window_start:
+          type: string
+          format: date-time
+        window_end:
+          type: string
+          format: date-time
+        delivered_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+
+    LabelResponse:
+      type: object
+      properties:
+        label:
+          $ref: "#/components/schemas/Label"
+        qr_code_url:
+          type: string
+          description: URL of the label image (GET /api/v1/labels/{reference}/image)
+
+    ScanResponse:
+      type: object
+      properties:
+        address:
+          $ref: "#/components/schemas/Address"
+        scope:
+          $ref: "#/components/schemas/Scope"
+        reference_code:
+          type: string
+        window_start:
+          type: string
+          format: date-time
+        window_end:
+          type: string
+          format: date-time
+
+    Webhook:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        url:
+          type: string
+        secret:
+          type: string
+        events:
+          type: array
+          items:
+            type: string
+            enum: [access, scan, delivered]
+        active:
+          type: boolean
+        failure_count:
+          type: integer
+        last_triggered_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
           type: string
           format: date-time

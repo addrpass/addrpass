@@ -1,0 +1,265 @@
+// Package router wires services, handlers and middleware into the HTTP API.
+// It is shared by cmd/server and the handler tests so both exercise the same routes.
+package router
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	chimw "github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/cors"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/addrpass/addrpass/apps/api/internal/config"
+	"github.com/addrpass/addrpass/apps/api/internal/handler"
+	"github.com/addrpass/addrpass/apps/api/internal/middleware"
+	"github.com/addrpass/addrpass/apps/api/internal/service"
+)
+
+// Options tune the router for non-production callers.
+type Options struct {
+	// DisableRateLimit turns the per-IP limiters off (tests issue many
+	// requests from one address).
+	DisableRateLimit bool
+	// DisableRequestLog turns the access logger off.
+	DisableRequestLog bool
+	// Webhooks overrides the webhook delivery guards (tests only).
+	Webhooks *service.WebhookOptions
+}
+
+// App is the assembled API.
+type App struct {
+	Handler  http.Handler
+	Vault    *service.AddressVault
+	Webhooks *service.WebhookService
+}
+
+// New builds the API on top of a connected, migrated database.
+func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
+	// Services
+	vault := service.NewAddressVault(pool, cfg.AddressKEK)
+	webhookOpts := service.WebhookOptions{AllowInsecureHTTP: cfg.IsDevelopment()}
+	if opts.Webhooks != nil {
+		webhookOpts = *opts.Webhooks
+	}
+
+	authSvc := service.NewAuthService(pool, cfg.JWTSecret)
+	addressSvc := service.NewAddressService(pool, vault)
+	shareSvc := service.NewShareService(pool, vault)
+	businessSvc := service.NewBusinessService(pool, cfg.JWTSecret)
+	webhookSvc := service.NewWebhookService(pool, webhookOpts)
+	delegationSvc := service.NewDelegationService(pool)
+	labelSvc := service.NewLabelService(pool, vault)
+	oauthSvc := service.NewOAuthService(pool, cfg.JWTSecret)
+	billingSvc := service.NewBillingService(pool)
+
+	// Handlers
+	authH := handler.NewAuthHandler(authSvc)
+	addressH := handler.NewAddressHandler(addressSvc)
+	shareH := handler.NewShareHandler(shareSvc, webhookSvc, cfg.JWTSecret)
+	businessH := handler.NewBusinessHandler(businessSvc)
+	webhookH := handler.NewWebhookHandler(webhookSvc)
+	delegationH := handler.NewDelegationHandler(delegationSvc)
+	labelH := handler.NewLabelHandler(labelSvc, webhookSvc, cfg.BaseURL)
+	oauthH := handler.NewOAuthHandler(oauthSvc, addressSvc)
+	billingH := handler.NewBillingHandler(billingSvc)
+
+	// Rate limiters
+	limit := func(n int) func(http.Handler) http.Handler {
+		if opts.DisableRateLimit {
+			return func(next http.Handler) http.Handler { return next }
+		}
+		return middleware.NewRateLimiter(n, time.Minute).Handler
+	}
+	publicLimit := limit(60)   // 60 req/min for public endpoints
+	authLimit := limit(10)     // 10 req/min for login/register/token
+	resolveLimit := limit(120) // 120 req/min for token resolution and scans
+
+	r := chi.NewRouter()
+
+	if !opts.DisableRequestLog {
+		r.Use(chimw.Logger)
+	}
+	r.Use(chimw.Recoverer)
+	// Note: chi's RealIP middleware is deliberately not used. It overwrites
+	// RemoteAddr with whatever X-Forwarded-For / X-Real-IP the client sent;
+	// middleware.ClientIP decides when a forwarded address can be trusted.
+	r.Use(corsMiddleware(cfg.CORSOrigins))
+
+	// Health check
+	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"status":"ok"}`))
+	})
+
+	// Public plan info
+	r.Get("/api/v1/plans", billingH.GetPlanLimits)
+
+	// Public routes (rate limited)
+	r.Group(func(r chi.Router) {
+		r.Use(authLimit)
+		r.Post("/api/v1/auth/register", authH.Register)
+		r.Post("/api/v1/auth/login", authH.Login)
+	})
+
+	// OAuth endpoints (rate limited)
+	r.Group(func(r chi.Router) {
+		r.Use(authLimit)
+		r.Post("/api/v1/oauth/token", func(w http.ResponseWriter, r *http.Request) {
+			// Both grants share one endpoint: peek at grant_type, then dispatch.
+			var peek struct {
+				GrantType string `json:"grant_type"`
+			}
+			body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+			r.Body.Close()
+			if err != nil || json.Unmarshal(body, &peek) != nil {
+				http.Error(w, `{"error":"invalid request body"}`, http.StatusBadRequest)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+
+			if peek.GrantType == "authorization_code" {
+				oauthH.Exchange(w, r)
+			} else {
+				businessH.OAuthToken(w, r)
+			}
+		})
+	})
+
+	// Token resolution — public but rate limited. The PIN travels in the
+	// X-AddrPass-Pin header; an optional business token in Authorization.
+	r.Group(func(r chi.Router) {
+		r.Use(resolveLimit)
+		r.Get("/api/v1/resolve/{token}", shareH.Resolve)
+	})
+
+	// QR code and label images — public, cached
+	r.Group(func(r chi.Router) {
+		r.Use(publicLimit)
+		r.Get("/api/v1/qr/{token}", shareH.QRCode)
+		r.Get("/api/v1/labels/{reference}/image", labelH.GetLabelImage)
+	})
+
+	// Protected routes (user token only)
+	r.Group(func(r chi.Router) {
+		r.Use(middleware.Auth(cfg.JWTSecret))
+
+		// User
+		r.Get("/api/v1/auth/me", authH.Me)
+
+		// Addresses
+		r.Post("/api/v1/addresses", addressH.Create)
+		r.Get("/api/v1/addresses", addressH.List)
+		r.Get("/api/v1/addresses/{id}", addressH.Get)
+		r.Put("/api/v1/addresses/{id}", addressH.Update)
+		r.Delete("/api/v1/addresses/{id}", addressH.Delete)
+
+		// Shares
+		r.Post("/api/v1/shares", shareH.Create)
+		r.Get("/api/v1/shares", shareH.List)
+		r.Patch("/api/v1/shares/{id}/revoke", shareH.Revoke)
+		r.Delete("/api/v1/shares/{id}", shareH.Delete)
+		r.Get("/api/v1/shares/{id}/accesses", shareH.AccessLogs)
+
+		// Businesses
+		r.Post("/api/v1/businesses", businessH.CreateBusiness)
+		r.Get("/api/v1/businesses", businessH.ListBusinesses)
+		r.Post("/api/v1/businesses/{businessId}/api-keys", businessH.CreateAPIKey)
+		r.Get("/api/v1/businesses/{businessId}/api-keys", businessH.ListAPIKeys)
+		r.Patch("/api/v1/api-keys/{keyId}/revoke", businessH.RevokeAPIKey)
+
+		// Webhooks
+		r.Post("/api/v1/webhooks", webhookH.Create)
+		r.Get("/api/v1/webhooks", webhookH.List)
+		r.Delete("/api/v1/webhooks/{id}", webhookH.Delete)
+
+		// Delegations (owner view)
+		r.Get("/api/v1/shares/{shareId}/delegations", delegationH.ListForShare)
+		r.Patch("/api/v1/delegations/{id}/revoke", delegationH.Revoke)
+
+		// Billing & Usage
+		r.Get("/api/v1/billing/usage", billingH.GetUsage)
+
+		// OAuth apps
+		r.Post("/api/v1/businesses/{businessId}/oauth-apps", oauthH.CreateApp)
+
+		// OAuth consent flow (user must be logged in)
+		r.Get("/api/v1/oauth/authorize", oauthH.Authorize)
+		r.Post("/api/v1/oauth/consent", oauthH.Consent)
+	})
+
+	// Routes open to the share owner (user token) or to a business holding a
+	// grant on the share (business token).
+	r.Group(func(r chi.Router) {
+		r.Use(middleware.AuthEither(cfg.JWTSecret))
+		r.Post("/api/v1/delegations", delegationH.Create)
+		r.Post("/api/v1/labels", labelH.Create)
+	})
+
+	// Carrier routes (business token only)
+	r.Group(func(r chi.Router) {
+		r.Use(resolveLimit)
+		r.Use(middleware.BusinessAuth(cfg.JWTSecret))
+		r.Patch("/api/v1/labels/{reference}", labelH.SetWindow)
+		r.Post("/api/v1/labels/{reference}/scan", labelH.Scan)
+		r.Post("/api/v1/labels/{reference}/delivered", labelH.Delivered)
+	})
+
+	// Embeddable widget JS (public, cached)
+	r.Get("/widget.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Write([]byte(WidgetJS))
+	})
+
+	return &App{Handler: r, Vault: vault, Webhooks: webhookSvc}
+}
+
+// corsMiddleware applies one of two policies:
+//
+//   - The public, token-addressed endpoints (resolve, QR, widget) answer any
+//     origin, without credentials: they are called from third-party pages.
+//   - Everything else only answers the configured web origins (CORS_ORIGINS).
+//     Credentials are allowed there, which is safe precisely because the
+//     origin list is explicit and never "*".
+func corsMiddleware(origins []string) func(http.Handler) http.Handler {
+	methods := []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
+
+	restricted := cors.Handler(cors.Options{
+		AllowedOrigins:   origins,
+		AllowedMethods:   methods,
+		AllowedHeaders:   []string{"Authorization", "Content-Type"},
+		ExposedHeaders:   []string{"Link"},
+		AllowCredentials: true,
+		MaxAge:           300,
+	})
+	open := cors.Handler(cors.Options{
+		AllowedOrigins:   []string{"*"},
+		AllowedMethods:   []string{"GET", "OPTIONS"},
+		AllowedHeaders:   []string{"Authorization", "Content-Type", handler.PinHeader},
+		AllowCredentials: false,
+		MaxAge:           300,
+	})
+
+	return func(next http.Handler) http.Handler {
+		restrictedNext, openNext := restricted(next), open(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if isOpenCORSPath(r.URL.Path) {
+				openNext.ServeHTTP(w, r)
+				return
+			}
+			restrictedNext.ServeHTTP(w, r)
+		})
+	}
+}
+
+func isOpenCORSPath(path string) bool {
+	return path == "/widget.js" ||
+		strings.HasPrefix(path, "/api/v1/resolve/") ||
+		strings.HasPrefix(path, "/api/v1/qr/")
+}

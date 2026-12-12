@@ -86,6 +86,10 @@ func (h *AddressHandler) Update(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "address not found")
 			return
 		}
+		if errors.Is(err, service.ErrAddressInvalid) {
+			writeError(w, http.StatusBadRequest, "line1, city, post_code, and country are required")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "failed to update address")
 		return
 	}

@@ -8,7 +8,14 @@ services:
     environment:
       PORT: "8080"
       DATABASE_URL: "postgres://addrpass:addrpass@db:5432/addrpass?sslmode=disable"
-      JWT_SECRET: "${JWT_SECRET:-change-me-in-production}"
+      # Local development defaults. In production set APP_ENV=production and
+      # provide JWT_SECRET and ADDRESS_KEK (openssl rand -base64 32); the API
+      # refuses to start without them. Losing ADDRESS_KEK makes stored
+      # addresses unreadable: back it up apart from the database.
+      APP_ENV: "${APP_ENV:-development}"
+      JWT_SECRET: "${JWT_SECRET:-}"
+      ADDRESS_KEK: "${ADDRESS_KEK:-}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000}"
       BASE_URL: "${BASE_URL:-http://localhost:8080}"
     depends_on:
       db:

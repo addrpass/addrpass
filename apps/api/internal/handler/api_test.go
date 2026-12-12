@@ -4,127 +4,103 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
-	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/cors"
-
-	"github.com/addrpass/addrpass/apps/api/internal/database"
-	"github.com/addrpass/addrpass/apps/api/internal/handler"
-	"github.com/addrpass/addrpass/apps/api/internal/middleware"
-	"github.com/addrpass/addrpass/apps/api/internal/model"
-	"github.com/addrpass/addrpass/apps/api/internal/service"
-
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/addrpass/addrpass/apps/api/internal/config"
+	"github.com/addrpass/addrpass/apps/api/internal/database"
+	"github.com/addrpass/addrpass/apps/api/internal/model"
+	"github.com/addrpass/addrpass/apps/api/internal/router"
+	"github.com/addrpass/addrpass/apps/api/internal/service"
 )
 
 const testJWTSecret = "test-secret-key"
 const testBaseURL = "http://localhost:8080"
+const testWebOrigin = "https://addrpass.com"
 
 type testEnv struct {
-	pool    *pgxpool.Pool
-	router  chi.Router
-	authSvc *service.AuthService
+	pool   *pgxpool.Pool
+	router http.Handler
+	app    *router.App
+}
+
+// testDatabaseURL returns the database the tests may wipe. Tests delete every
+// row of every table, so anything that is not clearly a test database is refused.
+func testDatabaseURL(t *testing.T) string {
+	t.Helper()
+	dbURL := os.Getenv("TEST_DATABASE_URL")
+	if dbURL == "" {
+		dbURL = "postgres://addrpass@localhost:5432/addrpass_test?sslmode=disable"
+	}
+	u, err := url.Parse(dbURL)
+	if err != nil {
+		t.Fatalf("invalid TEST_DATABASE_URL: %v", err)
+	}
+	if name := strings.TrimPrefix(u.Path, "/"); !strings.HasSuffix(name, "_test") {
+		t.Fatalf("refusing to run tests against database %q: tests wipe all tables, use a database whose name ends in _test", name)
+	}
+	return dbURL
 }
 
 func setupTestEnv(t *testing.T) *testEnv {
+	return setupTestEnvWith(t, router.Options{})
+}
+
+func setupTestEnvWith(t *testing.T, opts router.Options) *testEnv {
 	t.Helper()
 
-	dbURL := os.Getenv("TEST_DATABASE_URL")
-	if dbURL == "" {
-		dbURL = "postgres://addrpass@localhost:5432/addrpass?sslmode=disable"
-	}
-
 	ctx := context.Background()
-	pool, err := database.Connect(ctx, dbURL)
+	pool, err := database.Connect(ctx, testDatabaseURL(t))
 	if err != nil {
 		t.Fatalf("Failed to connect to test database: %v", err)
 	}
+	if err := database.RunMigrations(ctx, pool, "../../migrations"); err != nil {
+		t.Fatalf("Failed to run migrations: %v", err)
+	}
 
 	// Clean tables before each test
-	pool.Exec(ctx, "DELETE FROM authorization_codes")
-	pool.Exec(ctx, "DELETE FROM oauth_apps")
-	pool.Exec(ctx, "DELETE FROM labels")
-	pool.Exec(ctx, "DELETE FROM delegations")
-	pool.Exec(ctx, "DELETE FROM webhook_deliveries")
-	pool.Exec(ctx, "DELETE FROM webhooks")
-	pool.Exec(ctx, "DELETE FROM access_logs")
-	pool.Exec(ctx, "DELETE FROM shares")
-	pool.Exec(ctx, "DELETE FROM api_keys")
-	pool.Exec(ctx, "DELETE FROM businesses")
-	pool.Exec(ctx, "DELETE FROM addresses")
-	pool.Exec(ctx, "DELETE FROM users")
+	for _, table := range []string{
+		"authorization_codes", "oauth_apps", "labels", "delegations", "webhook_deliveries", "webhooks",
+		"access_logs", "shares", "api_keys", "businesses", "addresses", "usage_records", "billing_events", "users",
+	} {
+		if _, err := pool.Exec(ctx, "DELETE FROM "+table); err != nil {
+			t.Fatalf("clean %s: %v", table, err)
+		}
+	}
 
-	authSvc := service.NewAuthService(pool, testJWTSecret)
-	addressSvc := service.NewAddressService(pool)
-	shareSvc := service.NewShareService(pool)
-	webhookSvc := service.NewWebhookService(pool)
-	businessSvc := service.NewBusinessService(pool, testJWTSecret)
-	delegationSvc := service.NewDelegationService(pool)
-	labelSvc := service.NewLabelService(pool)
-	oauthSvc := service.NewOAuthService(pool, testJWTSecret)
+	cfg := &config.Config{
+		JWTSecret:   testJWTSecret,
+		BaseURL:     testBaseURL,
+		AddressKEK:  []byte("0123456789abcdef0123456789abcdef"),
+		CORSOrigins: []string{testWebOrigin},
+	}
+	opts.DisableRateLimit = true
+	opts.DisableRequestLog = true
+	app := router.New(cfg, pool, opts)
 
-	authH := handler.NewAuthHandler(authSvc)
-	addressH := handler.NewAddressHandler(addressSvc)
-	billingSvc := service.NewBillingService(pool)
-	shareH := handler.NewShareHandler(shareSvc, webhookSvc, billingSvc, testBaseURL, testJWTSecret)
-	businessH := handler.NewBusinessHandler(businessSvc)
-	webhookH := handler.NewWebhookHandler(webhookSvc)
-	delegationH := handler.NewDelegationHandler(delegationSvc)
-	labelH := handler.NewLabelHandler(labelSvc)
-	oauthH := handler.NewOAuthHandler(oauthSvc, addressSvc)
-
-	r := chi.NewRouter()
-	r.Use(cors.Handler(cors.Options{AllowedOrigins: []string{"*"}}))
-
-	r.Post("/api/v1/auth/register", authH.Register)
-	r.Post("/api/v1/auth/login", authH.Login)
-	r.Get("/api/v1/resolve/{token}", shareH.Resolve)
-	r.Get("/api/v1/qr/{token}", shareH.QRCode)
-
-	r.Post("/api/v1/oauth/token", businessH.OAuthToken)
-
-	r.Group(func(r chi.Router) {
-		r.Use(middleware.Auth(testJWTSecret))
-		r.Get("/api/v1/auth/me", authH.Me)
-		r.Post("/api/v1/addresses", addressH.Create)
-		r.Get("/api/v1/addresses", addressH.List)
-		r.Get("/api/v1/addresses/{id}", addressH.Get)
-		r.Put("/api/v1/addresses/{id}", addressH.Update)
-		r.Delete("/api/v1/addresses/{id}", addressH.Delete)
-		r.Post("/api/v1/shares", shareH.Create)
-		r.Get("/api/v1/shares", shareH.List)
-		r.Patch("/api/v1/shares/{id}/revoke", shareH.Revoke)
-		r.Delete("/api/v1/shares/{id}", shareH.Delete)
-		r.Get("/api/v1/shares/{id}/accesses", shareH.AccessLogs)
-		r.Post("/api/v1/businesses", businessH.CreateBusiness)
-		r.Get("/api/v1/businesses", businessH.ListBusinesses)
-		r.Post("/api/v1/businesses/{businessId}/api-keys", businessH.CreateAPIKey)
-		r.Get("/api/v1/businesses/{businessId}/api-keys", businessH.ListAPIKeys)
-		r.Patch("/api/v1/api-keys/{keyId}/revoke", businessH.RevokeAPIKey)
-		r.Post("/api/v1/webhooks", webhookH.Create)
-		r.Get("/api/v1/webhooks", webhookH.List)
-		r.Delete("/api/v1/webhooks/{id}", webhookH.Delete)
-		r.Post("/api/v1/delegations", delegationH.CreateByUser)
-		r.Get("/api/v1/shares/{shareId}/delegations", delegationH.ListForShare)
-		r.Patch("/api/v1/delegations/{id}/revoke", delegationH.Revoke)
-		r.Post("/api/v1/labels", labelH.Create)
-		r.Post("/api/v1/businesses/{businessId}/oauth-apps", oauthH.CreateApp)
-		r.Get("/api/v1/oauth/authorize", oauthH.Authorize)
-		r.Post("/api/v1/oauth/consent", oauthH.Consent)
+	t.Cleanup(func() {
+		app.Webhooks.Wait()
+		pool.Close()
 	})
-	r.Get("/api/v1/labels/{ref}/image", labelH.GetLabelImage)
-	r.Post("/api/v1/oauth/exchange", oauthH.Exchange)
 
-	t.Cleanup(func() { pool.Close() })
-
-	return &testEnv{pool: pool, router: r, authSvc: authSvc}
+	return &testEnv{pool: pool, router: app.Handler, app: app}
 }
 
 func (e *testEnv) request(method, path string, body interface{}, token string) *httptest.ResponseRecorder {
+	return e.requestH(method, path, body, token, nil)
+}
+
+func (e *testEnv) requestH(method, path string, body interface{}, token string, headers map[string]string) *httptest.ResponseRecorder {
 	var buf bytes.Buffer
 	if body != nil {
 		json.NewEncoder(&buf).Encode(body)
@@ -133,6 +109,9 @@ func (e *testEnv) request(method, path string, body interface{}, token string) *
 	req.Header.Set("Content-Type", "application/json")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
 	w := httptest.NewRecorder()
 	e.router.ServeHTTP(w, req)
@@ -447,20 +426,32 @@ func TestShareWithPin(t *testing.T) {
 	}
 	json.NewDecoder(w.Body).Decode(&shareResp)
 
+	if !shareResp.Share.HasPin {
+		t.Fatal("expected has_pin to be true")
+	}
+	resolvePath := "/api/v1/resolve/" + shareResp.Share.Token
+	pin := func(v string) map[string]string { return map[string]string{"X-AddrPass-Pin": v} }
+
 	// Resolve without PIN — should fail
-	w = env.request("GET", "/api/v1/resolve/"+shareResp.Share.Token, nil, "")
+	w = env.request("GET", resolvePath, nil, "")
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("no pin: expected 403, got %d", w.Code)
 	}
 
 	// Resolve with wrong PIN
-	w = env.request("GET", "/api/v1/resolve/"+shareResp.Share.Token+"?pin=0000", nil, "")
+	w = env.requestH("GET", resolvePath, nil, "", pin("0000"))
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("wrong pin: expected 403, got %d", w.Code)
 	}
 
-	// Resolve with correct PIN
-	w = env.request("GET", "/api/v1/resolve/"+shareResp.Share.Token+"?pin=1234", nil, "")
+	// The PIN is no longer read from the query string
+	w = env.request("GET", resolvePath+"?pin=1234", nil, "")
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("pin in query string: expected 403, got %d", w.Code)
+	}
+
+	// Resolve with correct PIN in the header
+	w = env.requestH("GET", resolvePath, nil, "", pin("1234"))
 	if w.Code != http.StatusOK {
 		t.Fatalf("correct pin: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
@@ -680,7 +671,9 @@ func TestScopedAccess(t *testing.T) {
 	w = env.request("POST", "/api/v1/shares", model.CreateShareRequest{
 		AddressID: addr.ID, AccessType: model.ShareAccessPublic, Scope: model.ScopeFull,
 	}, token)
-	var fullShare struct{ Share model.Share `json:"share"` }
+	var fullShare struct {
+		Share model.Share `json:"share"`
+	}
 	json.NewDecoder(w.Body).Decode(&fullShare)
 
 	w = env.request("GET", "/api/v1/resolve/"+fullShare.Share.Token, nil, "")
@@ -697,7 +690,9 @@ func TestScopedAccess(t *testing.T) {
 	w = env.request("POST", "/api/v1/shares", model.CreateShareRequest{
 		AddressID: addr.ID, AccessType: model.ShareAccessPublic, Scope: model.ScopeDelivery,
 	}, token)
-	var delShare struct{ Share model.Share `json:"share"` }
+	var delShare struct {
+		Share model.Share `json:"share"`
+	}
 	json.NewDecoder(w.Body).Decode(&delShare)
 
 	w = env.request("GET", "/api/v1/resolve/"+delShare.Share.Token, nil, "")
@@ -714,7 +709,9 @@ func TestScopedAccess(t *testing.T) {
 	w = env.request("POST", "/api/v1/shares", model.CreateShareRequest{
 		AddressID: addr.ID, AccessType: model.ShareAccessPublic, Scope: model.ScopeZone,
 	}, token)
-	var zoneShare struct{ Share model.Share `json:"share"` }
+	var zoneShare struct {
+		Share model.Share `json:"share"`
+	}
 	json.NewDecoder(w.Body).Decode(&zoneShare)
 
 	w = env.request("GET", "/api/v1/resolve/"+zoneShare.Share.Token, nil, "")
@@ -731,7 +728,9 @@ func TestScopedAccess(t *testing.T) {
 	w = env.request("POST", "/api/v1/shares", model.CreateShareRequest{
 		AddressID: addr.ID, AccessType: model.ShareAccessPublic, Scope: model.ScopeVerify,
 	}, token)
-	var verifyShare struct{ Share model.Share `json:"share"` }
+	var verifyShare struct {
+		Share model.Share `json:"share"`
+	}
 	json.NewDecoder(w.Body).Decode(&verifyShare)
 
 	w = env.request("GET", "/api/v1/resolve/"+verifyShare.Share.Token, nil, "")
@@ -808,7 +807,9 @@ func TestDelegationFlow(t *testing.T) {
 	w = env.request("POST", "/api/v1/shares", model.CreateShareRequest{
 		AddressID: addr.ID, AccessType: model.ShareAccessPublic, Scope: model.ScopeFull,
 	}, userToken)
-	var shareResp struct{ Share model.Share `json:"share"` }
+	var shareResp struct {
+		Share model.Share `json:"share"`
+	}
 	json.NewDecoder(w.Body).Decode(&shareResp)
 
 	// Create a business to delegate to
@@ -871,7 +872,9 @@ func TestDelegationScopeEnforcement(t *testing.T) {
 	w = env.request("POST", "/api/v1/shares", model.CreateShareRequest{
 		AddressID: addr.ID, AccessType: model.ShareAccessPublic, Scope: model.ScopeZone,
 	}, userToken)
-	var shareResp struct{ Share model.Share `json:"share"` }
+	var shareResp struct {
+		Share model.Share `json:"share"`
+	}
 	json.NewDecoder(w.Body).Decode(&shareResp)
 
 	// Create business
@@ -920,7 +923,9 @@ func TestLabelCreation(t *testing.T) {
 	w = env.request("POST", "/api/v1/shares", model.CreateShareRequest{
 		AddressID: addr.ID, AccessType: model.ShareAccessPublic,
 	}, token)
-	var shareResp struct{ Share model.Share `json:"share"` }
+	var shareResp struct {
+		Share model.Share `json:"share"`
+	}
 	json.NewDecoder(w.Body).Decode(&shareResp)
 
 	// Create label
@@ -1031,7 +1036,7 @@ func TestOAuthAuthorizationCodeFlow(t *testing.T) {
 	}
 
 	// Step 3: Exchange code for token
-	w = env.request("POST", "/api/v1/oauth/exchange", model.TokenExchangeRequest{
+	w = env.request("POST", "/api/v1/oauth/token", model.TokenExchangeRequest{
 		GrantType:    "authorization_code",
 		Code:         consentResp.Code,
 		ClientID:     appResp.App.ClientID,
@@ -1053,8 +1058,19 @@ func TestOAuthAuthorizationCodeFlow(t *testing.T) {
 		t.Fatalf("expected scope delivery, got %s", tokenResp.Scope)
 	}
 
-	// Step 4: Resolve the share token (business uses it to get the address)
+	// Step 4: The share created by the consent flow is bound to the business.
+	// The bare token resolves for nobody else: a leaked token is not an address.
 	w = env.request("GET", "/api/v1/resolve/"+tokenResp.ShareToken, nil, "")
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous resolve of authenticated share: expected 401, got %d: %s", w.Code, w.Body.String())
+	}
+	w = env.request("GET", "/api/v1/resolve/"+tokenResp.ShareToken, nil, userToken)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("user-token resolve of authenticated share: expected 401, got %d", w.Code)
+	}
+
+	// The business resolves it with the access token it was issued.
+	w = env.request("GET", "/api/v1/resolve/"+tokenResp.ShareToken, nil, tokenResp.AccessToken)
 	if w.Code != http.StatusOK {
 		t.Fatalf("resolve: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
@@ -1114,11 +1130,13 @@ func TestOAuthCodeReuse(t *testing.T) {
 	w = env.request("POST", "/api/v1/oauth/consent", model.ConsentRequest{
 		ClientID: appResp.App.ClientID, RedirectURI: "https://reuse.com/cb", Scope: "full", AddressID: addr.ID,
 	}, userToken)
-	var consentResp struct{ Code string `json:"code"` }
+	var consentResp struct {
+		Code string `json:"code"`
+	}
 	json.NewDecoder(w.Body).Decode(&consentResp)
 
 	// First exchange — OK
-	w = env.request("POST", "/api/v1/oauth/exchange", model.TokenExchangeRequest{
+	w = env.request("POST", "/api/v1/oauth/token", model.TokenExchangeRequest{
 		GrantType: "authorization_code", Code: consentResp.Code,
 		ClientID: appResp.App.ClientID, ClientSecret: appResp.ClientSecret, RedirectURI: "https://reuse.com/cb",
 	}, "")
@@ -1127,11 +1145,1056 @@ func TestOAuthCodeReuse(t *testing.T) {
 	}
 
 	// Second exchange — should fail (code already used)
-	w = env.request("POST", "/api/v1/oauth/exchange", model.TokenExchangeRequest{
+	w = env.request("POST", "/api/v1/oauth/token", model.TokenExchangeRequest{
 		GrantType: "authorization_code", Code: consentResp.Code,
 		ClientID: appResp.App.ClientID, ClientSecret: appResp.ClientSecret, RedirectURI: "https://reuse.com/cb",
 	}, "")
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("code reuse: expected 400, got %d", w.Code)
+	}
+}
+
+// ─── Shared helpers for the security and delivery tests ─────
+
+func decode(t *testing.T, w *httptest.ResponseRecorder, v interface{}) {
+	t.Helper()
+	if err := json.Unmarshal(w.Body.Bytes(), v); err != nil {
+		t.Fatalf("decode response %q: %v", w.Body.String(), err)
+	}
+}
+
+func expectStatus(t *testing.T, w *httptest.ResponseRecorder, want int, what string) {
+	t.Helper()
+	if w.Code != want {
+		t.Fatalf("%s: expected %d, got %d: %s", what, want, w.Code, w.Body.String())
+	}
+}
+
+func (e *testEnv) createAddress(t *testing.T, token string, req model.CreateAddressRequest) model.Address {
+	t.Helper()
+	w := e.request("POST", "/api/v1/addresses", req, token)
+	expectStatus(t, w, http.StatusCreated, "create address")
+	var addr model.Address
+	decode(t, w, &addr)
+	return addr
+}
+
+func (e *testEnv) createShare(t *testing.T, token string, req model.CreateShareRequest) model.Share {
+	t.Helper()
+	w := e.request("POST", "/api/v1/shares", req, token)
+	expectStatus(t, w, http.StatusCreated, "create share")
+	var resp struct {
+		Share model.Share `json:"share"`
+	}
+	decode(t, w, &resp)
+	return resp.Share
+}
+
+// createBusiness creates a business owned by the user and returns its id and
+// a business access token obtained through the client_credentials grant.
+func (e *testEnv) createBusiness(t *testing.T, userToken, name string, scopes ...string) (string, string) {
+	t.Helper()
+	w := e.request("POST", "/api/v1/businesses", model.CreateBusinessRequest{Name: name}, userToken)
+	expectStatus(t, w, http.StatusCreated, "create business")
+	var biz model.Business
+	decode(t, w, &biz)
+
+	w = e.request("POST", "/api/v1/businesses/"+biz.ID+"/api-keys", model.CreateAPIKeyRequest{Name: "key", Scopes: scopes}, userToken)
+	expectStatus(t, w, http.StatusCreated, "create api key")
+	var key model.CreateAPIKeyResponse
+	decode(t, w, &key)
+
+	w = e.request("POST", "/api/v1/oauth/token", model.OAuthTokenRequest{
+		GrantType: "client_credentials", ClientID: key.APIKey.ClientID, ClientSecret: key.ClientSecret,
+	}, "")
+	expectStatus(t, w, http.StatusOK, "business token")
+	var tok model.OAuthTokenResponse
+	decode(t, w, &tok)
+	return biz.ID, tok.AccessToken
+}
+
+func (e *testEnv) accessLogs(t *testing.T, userToken, shareID string) []model.AccessLog {
+	t.Helper()
+	w := e.request("GET", "/api/v1/shares/"+shareID+"/accesses", nil, userToken)
+	expectStatus(t, w, http.StatusOK, "access logs")
+	var logs []model.AccessLog
+	decode(t, w, &logs)
+	return logs
+}
+
+func (e *testEnv) queryInt(t *testing.T, sql string, args ...interface{}) int {
+	t.Helper()
+	var n int
+	if err := e.pool.QueryRow(context.Background(), sql, args...).Scan(&n); err != nil {
+		t.Fatalf("query %q: %v", sql, err)
+	}
+	return n
+}
+
+var homeAddress = model.CreateAddressRequest{
+	Label: "Home", Recipient: "Ada Lovelace", Line1: "12 Vault Street", Line2: "Flat 3", City: "Berlin",
+	State: "BE", PostCode: "10115", Country: "DE", Phone: "+49301234567",
+}
+
+// ─── 1. Encrypted vault ─────────────────────────────────────
+
+func TestAddressEncryptedAtRest(t *testing.T) {
+	env := setupTestEnv(t)
+	ctx := context.Background()
+	token, user := env.registerUser(t, "vault@example.com", "password123", "Vault")
+
+	addr := env.createAddress(t, token, homeAddress)
+	if addr.Line1 != "12 Vault Street" || addr.Recipient != "Ada Lovelace" || addr.Phone != "+49301234567" {
+		t.Fatalf("create response lost fields: %+v", addr)
+	}
+
+	// Nothing personal is stored in the clear: the table has no plaintext
+	// columns left, and the row as stored does not contain the address.
+	if c := env.queryInt(t, `SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'addresses'
+		AND column_name IN ('line1', 'line2', 'city', 'state', 'post_code', 'country', 'phone')`); c != 0 {
+		t.Fatalf("addresses still has %d plaintext columns", c)
+	}
+	var sealed []byte
+	if err := env.pool.QueryRow(ctx, `SELECT encrypted_fields FROM addresses WHERE id = $1`, addr.ID).Scan(&sealed); err != nil {
+		t.Fatal(err)
+	}
+	if len(sealed) == 0 {
+		t.Fatal("encrypted_fields is empty")
+	}
+	for _, secret := range []string{"Vault Street", "Ada Lovelace", "Berlin", "10115", "+49301234567"} {
+		if bytes.Contains(sealed, []byte(secret)) {
+			t.Fatalf("ciphertext contains plaintext %q", secret)
+		}
+	}
+	var wrappedKey []byte
+	if err := env.pool.QueryRow(ctx, `SELECT address_key FROM users WHERE id = $1`, user.ID).Scan(&wrappedKey); err != nil || len(wrappedKey) == 0 {
+		t.Fatalf("expected a wrapped per-user data key, err=%v len=%d", err, len(wrappedKey))
+	}
+
+	// Reads decrypt transparently.
+	w := env.request("GET", "/api/v1/addresses/"+addr.ID, nil, token)
+	expectStatus(t, w, http.StatusOK, "get address")
+	var got model.Address
+	decode(t, w, &got)
+	if got.Line1 != "12 Vault Street" || got.City != "Berlin" || got.PostCode != "10115" || got.Recipient != "Ada Lovelace" {
+		t.Fatalf("get returned wrong data: %+v", got)
+	}
+
+	// A partial update keeps the untouched fields and stays encrypted.
+	newCity := "Hamburg"
+	w = env.request("PUT", "/api/v1/addresses/"+addr.ID, model.UpdateAddressRequest{City: &newCity}, token)
+	expectStatus(t, w, http.StatusOK, "update address")
+	decode(t, w, &got)
+	if got.City != "Hamburg" || got.Line1 != "12 Vault Street" || got.Phone != "+49301234567" {
+		t.Fatalf("update returned wrong data: %+v", got)
+	}
+	if err := env.pool.QueryRow(ctx, `SELECT encrypted_fields FROM addresses WHERE id = $1`, addr.ID).Scan(&sealed); err != nil {
+		t.Fatal(err)
+	}
+	if len(sealed) == 0 || bytes.Contains(sealed, []byte("Hamburg")) {
+		t.Fatal("update stored the new city in the clear")
+	}
+	empty := ""
+	w = env.request("PUT", "/api/v1/addresses/"+addr.ID, model.UpdateAddressRequest{Line1: &empty}, token)
+	expectStatus(t, w, http.StatusBadRequest, "update clearing a required field")
+
+	// Ciphertext is bound to its row: moved onto another address it does not open.
+	other := env.createAddress(t, token, model.CreateAddressRequest{Line1: "Other 1", City: "Paris", PostCode: "75001", Country: "FR"})
+	if _, err := env.pool.Exec(ctx,
+		`UPDATE addresses SET encrypted_fields = (SELECT encrypted_fields FROM addresses WHERE id = $1) WHERE id = $2`,
+		addr.ID, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	w = env.request("GET", "/api/v1/addresses/"+other.ID, nil, token)
+	expectStatus(t, w, http.StatusInternalServerError, "get address with transplanted ciphertext")
+	if strings.Contains(w.Body.String(), "Vault Street") {
+		t.Fatal("transplanted ciphertext was decrypted")
+	}
+}
+
+func TestPinIsHashedAndNeverReturned(t *testing.T) {
+	env := setupTestEnv(t)
+	ctx := context.Background()
+	token, _ := env.registerUser(t, "pinhash@example.com", "password123", "Pin Hash")
+	addr := env.createAddress(t, token, homeAddress)
+
+	w := env.request("POST", "/api/v1/shares", model.CreateShareRequest{AddressID: addr.ID, Pin: "8642"}, token)
+	expectStatus(t, w, http.StatusCreated, "create share")
+	createBody := w.Body.String()
+	var created struct {
+		Share model.Share `json:"share"`
+	}
+	decode(t, w, &created)
+
+	if c := env.queryInt(t, `SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'shares' AND column_name = 'pin'`); c != 0 {
+		t.Fatal("shares still has a plaintext pin column")
+	}
+	var pinHash string
+	if err := env.pool.QueryRow(ctx, `SELECT pin_hash FROM shares WHERE id = $1`, created.Share.ID).Scan(&pinHash); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(pinHash, "$2") {
+		t.Fatalf("pin_hash is not a bcrypt hash: %q", pinHash)
+	}
+
+	w = env.request("GET", "/api/v1/shares", nil, token)
+	expectStatus(t, w, http.StatusOK, "list shares")
+	for name, body := range map[string]string{"create": createBody, "list": w.Body.String()} {
+		if strings.Contains(body, "8642") || strings.Contains(body, pinHash) || strings.Contains(body, `"pin"`) || strings.Contains(body, "pin_hash") {
+			t.Fatalf("%s response leaks the pin: %s", name, body)
+		}
+		if !strings.Contains(body, `"has_pin":true`) {
+			t.Fatalf("%s response should report has_pin: %s", name, body)
+		}
+	}
+
+	noPin := env.createShare(t, token, model.CreateShareRequest{AddressID: addr.ID})
+	if noPin.HasPin {
+		t.Fatal("share without pin reports has_pin")
+	}
+	w = env.request("POST", "/api/v1/shares", model.CreateShareRequest{AddressID: addr.ID, Pin: "12"}, token)
+	expectStatus(t, w, http.StatusBadRequest, "too-short pin")
+}
+
+func TestShareMustPointAtOwnAddress(t *testing.T) {
+	env := setupTestEnv(t)
+	aliceToken, _ := env.registerUser(t, "alice@example.com", "password123", "Alice")
+	malloryToken, _ := env.registerUser(t, "mallory@example.com", "password123", "Mallory")
+	addr := env.createAddress(t, aliceToken, homeAddress)
+
+	w := env.request("POST", "/api/v1/shares", model.CreateShareRequest{AddressID: addr.ID}, malloryToken)
+	expectStatus(t, w, http.StatusNotFound, "share of someone else's address")
+	if n := env.queryInt(t, `SELECT COUNT(*) FROM shares`); n != 0 {
+		t.Fatalf("a share was created for a foreign address (%d rows)", n)
+	}
+}
+
+// ─── 4. Atomic resolve ──────────────────────────────────────
+
+func TestResolveMaxAccessesIsAtomic(t *testing.T) {
+	env := setupTestEnv(t)
+	token, _ := env.registerUser(t, "atomic@example.com", "password123", "Atomic")
+	addr := env.createAddress(t, token, homeAddress)
+	max := 3
+	share := env.createShare(t, token, model.CreateShareRequest{AddressID: addr.ID, MaxAccesses: &max})
+
+	const attempts = 24
+	codes := make([]int, attempts)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < attempts; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			codes[i] = env.request("GET", "/api/v1/resolve/"+share.Token, nil, "").Code
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	ok, gone := 0, 0
+	for _, c := range codes {
+		switch c {
+		case http.StatusOK:
+			ok++
+		case http.StatusGone:
+			gone++
+		default:
+			t.Fatalf("unexpected status %d (all: %v)", c, codes)
+		}
+	}
+	if ok != max || gone != attempts-max {
+		t.Fatalf("expected exactly %d successes and %d refusals, got %d and %d", max, attempts-max, ok, gone)
+	}
+	if n := env.queryInt(t, `SELECT access_count FROM shares WHERE id = $1`, share.ID); n != max {
+		t.Fatalf("access_count = %d, want %d", n, max)
+	}
+	if n := env.queryInt(t, `SELECT COUNT(*) FROM access_logs WHERE share_id = $1`, share.ID); n != max {
+		t.Fatalf("access log rows = %d, want %d", n, max)
+	}
+	if n := env.queryInt(t, `SELECT resolutions FROM usage_records WHERE user_id = $1`, share.UserID); n != max {
+		t.Fatalf("usage counter = %d, want %d", n, max)
+	}
+}
+
+func TestResolutionLimitRefusalConsumesNothing(t *testing.T) {
+	env := setupTestEnv(t)
+	ctx := context.Background()
+	token, user := env.registerUser(t, "limit@example.com", "password123", "Limit")
+	addr := env.createAddress(t, token, homeAddress)
+	share := env.createShare(t, token, model.CreateShareRequest{AddressID: addr.ID})
+
+	// Free plan: 50 resolutions per month, hard limit. Put the owner one short of it.
+	if _, err := env.pool.Exec(ctx,
+		`INSERT INTO usage_records (user_id, month, resolutions) VALUES ($1, $2, 49)`, user.ID, service.CurrentMonth()); err != nil {
+		t.Fatal(err)
+	}
+
+	w := env.request("GET", "/api/v1/resolve/"+share.Token, nil, "")
+	expectStatus(t, w, http.StatusOK, "50th resolution")
+
+	for i := 0; i < 3; i++ {
+		w = env.request("GET", "/api/v1/resolve/"+share.Token, nil, "")
+		expectStatus(t, w, http.StatusPaymentRequired, "resolution over the limit")
+		if strings.Contains(w.Body.String(), "Vault Street") {
+			t.Fatal("refused request returned the address")
+		}
+	}
+
+	if n := env.queryInt(t, `SELECT resolutions FROM usage_records WHERE user_id = $1`, user.ID); n != 50 {
+		t.Fatalf("usage counter = %d, want 50 (refused requests must not be counted)", n)
+	}
+	if n := env.queryInt(t, `SELECT access_count FROM shares WHERE id = $1`, share.ID); n != 1 {
+		t.Fatalf("access_count = %d, want 1 (refused requests must not be counted)", n)
+	}
+	if n := env.queryInt(t, `SELECT COUNT(*) FROM access_logs WHERE share_id = $1`, share.ID); n != 1 {
+		t.Fatalf("access log rows = %d, want 1 (refused requests must not be logged as accesses)", n)
+	}
+
+	// Paid plans have a soft limit: still served, and counted for overage billing.
+	if _, err := env.pool.Exec(ctx, `UPDATE users SET plan = 'pro' WHERE id = $1`, user.ID); err != nil {
+		t.Fatal(err)
+	}
+	w = env.request("GET", "/api/v1/resolve/"+share.Token, nil, "")
+	expectStatus(t, w, http.StatusOK, "resolution on a soft-limit plan")
+	if n := env.queryInt(t, `SELECT resolutions FROM usage_records WHERE user_id = $1`, user.ID); n != 51 {
+		t.Fatalf("usage counter = %d, want 51", n)
+	}
+}
+
+// ─── 5. Client IP ───────────────────────────────────────────
+
+func TestAccessLogIgnoresSpoofedForwardedFor(t *testing.T) {
+	env := setupTestEnv(t)
+	token, _ := env.registerUser(t, "ip@example.com", "password123", "IP")
+	addr := env.createAddress(t, token, homeAddress)
+	share := env.createShare(t, token, model.CreateShareRequest{AddressID: addr.ID})
+
+	// httptest requests arrive from 192.0.2.1, a public address: the header is not trusted.
+	w := env.requestH("GET", "/api/v1/resolve/"+share.Token, nil, "", map[string]string{"X-Forwarded-For": "10.9.9.9"})
+	expectStatus(t, w, http.StatusOK, "resolve")
+	logs := env.accessLogs(t, token, share.ID)
+	if len(logs) != 1 || logs[0].IP != "192.0.2.1" {
+		t.Fatalf("expected the peer address 192.0.2.1 in the log, got %+v", logs)
+	}
+	if logs[0].Event != "resolve" || logs[0].Outcome != "allowed" {
+		t.Fatalf("unexpected log entry: %+v", logs[0])
+	}
+}
+
+// ─── 6. CORS ────────────────────────────────────────────────
+
+func TestCORSPolicy(t *testing.T) {
+	env := setupTestEnv(t)
+
+	preflight := func(path, origin, method string) http.Header {
+		req := httptest.NewRequest("OPTIONS", path, nil)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Access-Control-Request-Method", method)
+		req.Header.Set("Access-Control-Request-Headers", "authorization")
+		w := httptest.NewRecorder()
+		env.router.ServeHTTP(w, req)
+		return w.Header()
+	}
+
+	// Credentialed API: only the configured web origin.
+	h := preflight("/api/v1/addresses", testWebOrigin, "GET")
+	if h.Get("Access-Control-Allow-Origin") != testWebOrigin || h.Get("Access-Control-Allow-Credentials") != "true" {
+		t.Fatalf("configured origin should be allowed with credentials, got %v", h)
+	}
+	h = preflight("/api/v1/addresses", "https://evil.example", "GET")
+	if h.Get("Access-Control-Allow-Origin") != "" || h.Get("Access-Control-Allow-Credentials") != "" {
+		t.Fatalf("foreign origin must get no CORS grant, got %v", h)
+	}
+	req := httptest.NewRequest("GET", "/api/v1/addresses", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	w := httptest.NewRecorder()
+	env.router.ServeHTTP(w, req)
+	if got := w.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("foreign origin got Access-Control-Allow-Origin %q on a simple request", got)
+	}
+
+	// Public endpoints: any origin, never with credentials.
+	for _, path := range []string{"/api/v1/resolve/some-token", "/widget.js"} {
+		h = preflight(path, "https://shop.example", "GET")
+		if h.Get("Access-Control-Allow-Origin") != "*" {
+			t.Fatalf("%s should be open to any origin, got %v", path, h)
+		}
+		if h.Get("Access-Control-Allow-Credentials") != "" {
+			t.Fatalf("%s must not allow credentials, got %v", path, h)
+		}
+	}
+	req = httptest.NewRequest("OPTIONS", "/api/v1/resolve/some-token", nil)
+	req.Header.Set("Origin", "https://shop.example")
+	req.Header.Set("Access-Control-Request-Method", "GET")
+	req.Header.Set("Access-Control-Request-Headers", "x-addrpass-pin")
+	w = httptest.NewRecorder()
+	env.router.ServeHTTP(w, req)
+	if !strings.Contains(strings.ToLower(w.Header().Get("Access-Control-Allow-Headers")), "x-addrpass-pin") {
+		t.Fatalf("resolve preflight must allow the X-AddrPass-Pin header, got %v", w.Header())
+	}
+}
+
+// ─── 7. Widget ──────────────────────────────────────────────
+
+func TestWidgetUsesCryptoRandomState(t *testing.T) {
+	env := setupTestEnv(t)
+	w := env.request("GET", "/widget.js", nil, "")
+	expectStatus(t, w, http.StatusOK, "widget")
+	js := w.Body.String()
+	if strings.Contains(js, "Math.random") {
+		t.Fatal("widget still uses Math.random")
+	}
+	if !strings.Contains(js, "getRandomValues") {
+		t.Fatal("widget should build its state with crypto.getRandomValues")
+	}
+}
+
+// ─── 8. Webhook SSRF ────────────────────────────────────────
+
+func TestWebhookCreationRejectsUnsafeURLs(t *testing.T) {
+	env := setupTestEnv(t)
+	token, _ := env.registerUser(t, "ssrf@example.com", "password123", "SSRF")
+
+	for _, u := range []string{
+		"http://example.com/hook",         // not https
+		"ftp://example.com/hook",          // not https
+		"https://127.0.0.1/hook",          // loopback
+		"https://localhost/hook",          // loopback by name
+		"https://[::1]/hook",              // loopback v6
+		"https://10.0.0.5/hook",           // private
+		"https://172.16.4.4/hook",         // private
+		"https://192.168.1.1/hook",        // private
+		"https://169.254.169.254/latest",  // cloud metadata (link-local)
+		"https://100.64.1.1/hook",         // CGNAT
+		"https://[fd00:ec2::254]/hook",    // metadata v6 (unique local)
+		"https://[::ffff:127.0.0.1]/hook", // v4-mapped loopback
+		"https://0.0.0.0/hook",            // unspecified
+		"https://user:pass@example.com/h", // credentials in URL
+		"https:///hook",                   // no host
+		"not a url",
+	} {
+		w := env.request("POST", "/api/v1/webhooks", model.CreateWebhookRequest{URL: u}, token)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s: expected 400, got %d: %s", u, w.Code, w.Body.String())
+		}
+	}
+	w := env.request("POST", "/api/v1/webhooks", model.CreateWebhookRequest{URL: "https://example.com/hook", Events: []string{"bogus"}}, token)
+	expectStatus(t, w, http.StatusBadRequest, "unknown event")
+	w = env.request("POST", "/api/v1/webhooks", model.CreateWebhookRequest{URL: "https://example.com/hook", Events: []string{"access", "scan", "delivered"}}, token)
+	expectStatus(t, w, http.StatusCreated, "valid webhook")
+	if n := env.queryInt(t, `SELECT COUNT(*) FROM webhooks`); n != 1 {
+		t.Fatalf("expected exactly the one valid webhook to be stored, got %d", n)
+	}
+}
+
+// A webhook that already points at an internal address (stored before the
+// guard existed, or a hostname that resolves inward) is refused at delivery.
+func TestWebhookDeliveryRefusesInternalDestinations(t *testing.T) {
+	env := setupTestEnv(t)
+	ctx := context.Background()
+	token, user := env.registerUser(t, "ssrf-deliver@example.com", "password123", "SSRF")
+
+	hits := 0
+	var mu sync.Mutex
+	internal := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits++
+		mu.Unlock()
+	}))
+	defer internal.Close()
+
+	if _, err := env.pool.Exec(ctx,
+		`INSERT INTO webhooks (user_id, url, secret, events) VALUES ($1, $2, 's', '{access}')`, user.ID, internal.URL); err != nil {
+		t.Fatal(err)
+	}
+	addr := env.createAddress(t, token, homeAddress)
+	share := env.createShare(t, token, model.CreateShareRequest{AddressID: addr.ID})
+	w := env.request("GET", "/api/v1/resolve/"+share.Token, nil, "")
+	expectStatus(t, w, http.StatusOK, "resolve")
+	env.app.Webhooks.Wait()
+
+	mu.Lock()
+	defer mu.Unlock()
+	if hits != 0 {
+		t.Fatalf("the internal listener was reached %d times", hits)
+	}
+	var success bool
+	var response string
+	if err := env.pool.QueryRow(ctx, `SELECT success, response_body FROM webhook_deliveries`).Scan(&success, &response); err != nil {
+		t.Fatalf("expected one recorded delivery attempt: %v", err)
+	}
+	if success || !strings.Contains(response, "not a public address") {
+		t.Fatalf("delivery should be recorded as blocked, got success=%v response=%q", success, response)
+	}
+}
+
+// ─── 9. User vs business tokens ─────────────────────────────
+
+func TestUserAndBusinessTokensAreNotInterchangeable(t *testing.T) {
+	env := setupTestEnv(t)
+	userToken, user := env.registerUser(t, "aud@example.com", "password123", "Aud")
+	bizID, bizToken := env.createBusiness(t, userToken, "Carrier Co")
+
+	// A business token is refused everywhere a user token is required.
+	for _, route := range [][2]string{
+		{"GET", "/api/v1/auth/me"},
+		{"GET", "/api/v1/addresses"},
+		{"GET", "/api/v1/shares"},
+		{"GET", "/api/v1/businesses"},
+		{"GET", "/api/v1/webhooks"},
+		{"GET", "/api/v1/billing/usage"},
+	} {
+		w := env.request(route[0], route[1], nil, bizToken)
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("business token on %s %s: expected 401, got %d", route[0], route[1], w.Code)
+		}
+	}
+	w := env.request("POST", "/api/v1/addresses", homeAddress, bizToken)
+	expectStatus(t, w, http.StatusUnauthorized, "business token creating an address")
+
+	// A user token is refused everywhere a business token is required.
+	for _, route := range [][2]string{
+		{"POST", "/api/v1/labels/AP-AAAA-BBBB/scan"},
+		{"POST", "/api/v1/labels/AP-AAAA-BBBB/delivered"},
+		{"PATCH", "/api/v1/labels/AP-AAAA-BBBB"},
+	} {
+		w := env.request(route[0], route[1], map[string]string{"courier_id": "c1"}, userToken)
+		if w.Code != http.StatusUnauthorized {
+			t.Errorf("user token on %s %s: expected 401, got %d", route[0], route[1], w.Code)
+		}
+	}
+
+	// Tokens signed with the right secret but the wrong shape are refused too.
+	sign := func(claims jwt.MapClaims) string {
+		claims["exp"] = time.Now().Add(time.Hour).Unix()
+		s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(testJWTSecret))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	forged := map[string]string{
+		"legacy user token (no audience)":     sign(jwt.MapClaims{"sub": user.ID}),
+		"legacy business token (no audience)": sign(jwt.MapClaims{"sub": bizID, "type": "business"}),
+		"business claims, user audience":      sign(jwt.MapClaims{"sub": bizID, "type": "business", "aud": "addrpass:user"}),
+		"user claims, business audience":      sign(jwt.MapClaims{"sub": user.ID, "type": "user", "aud": "addrpass:business"}),
+	}
+	for name, tok := range forged {
+		if w := env.request("GET", "/api/v1/auth/me", nil, tok); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s accepted as a user token (%d)", name, w.Code)
+		}
+		if w := env.request("POST", "/api/v1/labels/AP-AAAA-BBBB/scan", map[string]string{"courier_id": "c1"}, tok); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s accepted as a business token (%d)", name, w.Code)
+		}
+	}
+
+	// Sanity: each token works where it belongs.
+	expectStatus(t, env.request("GET", "/api/v1/auth/me", nil, userToken), http.StatusOK, "user token on /auth/me")
+	w = env.request("POST", "/api/v1/labels/AP-AAAA-BBBB/scan", map[string]string{"courier_id": "c1"}, bizToken)
+	expectStatus(t, w, http.StatusNotFound, "business token on scan of an unknown label")
+}
+
+// ─── Delivery flow ──────────────────────────────────────────
+//
+// person shares a token -> retailer stores only the token -> carrier reads
+// only the zone and prints a label -> courier scans the label and sees the
+// delivery address only inside the delivery window -> delivery expires the token.
+
+type deliveryFixture struct {
+	env           *testEnv
+	ownerToken    string
+	owner         model.User
+	share         model.Share
+	retailerID    string
+	retailerToken string
+	carrierID     string
+	carrierToken  string
+	otherID       string
+	otherToken    string
+}
+
+func setupDelivery(t *testing.T, env *testEnv) *deliveryFixture {
+	t.Helper()
+	f := &deliveryFixture{env: env}
+	f.ownerToken, f.owner = env.registerUser(t, "owner@example.com", "password123", "Owner")
+	retailerUser, _ := env.registerUser(t, "retailer@example.com", "password123", "Retailer Admin")
+	carrierUser, _ := env.registerUser(t, "carrier@example.com", "password123", "Carrier Admin")
+	otherUser, _ := env.registerUser(t, "other@example.com", "password123", "Other Admin")
+	f.retailerID, f.retailerToken = env.createBusiness(t, retailerUser, "ShopMart")
+	f.carrierID, f.carrierToken = env.createBusiness(t, carrierUser, "SwiftParcel")
+	f.otherID, f.otherToken = env.createBusiness(t, otherUser, "Nosy Logistics")
+
+	addr := env.createAddress(t, f.ownerToken, homeAddress)
+	f.share = env.createShare(t, f.ownerToken, model.CreateShareRequest{
+		AddressID: addr.ID, AccessType: model.ShareAccessAuthenticated, Scope: model.ScopeFull,
+	})
+
+	// The person shares the token with the retailer: delivery scope, and the
+	// right to hand a parcel to a carrier.
+	w := env.request("POST", "/api/v1/delegations", model.CreateDelegationRequest{
+		ShareID: f.share.ID, ToBusinessID: f.retailerID, Scope: model.ScopeDelivery, ScanScope: model.ScopeDelivery,
+	}, f.ownerToken)
+	expectStatus(t, w, http.StatusCreated, "owner delegates to retailer")
+
+	// The retailer, holding only the token, hands the parcel to the carrier:
+	// zone for routing, delivery address for the courier's scan.
+	w = env.request("POST", "/api/v1/delegations", model.CreateDelegationRequest{
+		ShareToken: f.share.Token, ToBusinessID: f.carrierID, Scope: model.ScopeZone, ScanScope: model.ScopeDelivery,
+		Note: "order #1001",
+	}, f.retailerToken)
+	expectStatus(t, w, http.StatusCreated, "retailer delegates to carrier")
+	var d model.Delegation
+	decode(t, w, &d)
+	if d.FromBusinessID != f.retailerID || d.Scope != model.ScopeZone || d.ScanScope != model.ScopeDelivery {
+		t.Fatalf("unexpected carrier delegation: %+v", d)
+	}
+	return f
+}
+
+// createLabel has the carrier print a label whose window opens `opensIn` from now and lasts an hour.
+func (f *deliveryFixture) createLabel(t *testing.T, opensIn time.Duration) model.Label {
+	t.Helper()
+	start := time.Now().Add(opensIn)
+	end := start.Add(time.Hour)
+	w := f.env.request("POST", "/api/v1/labels", model.CreateLabelRequest{
+		ShareToken: f.share.Token, WindowStart: &start, WindowEnd: &end,
+	}, f.carrierToken)
+	expectStatus(t, w, http.StatusCreated, "carrier creates label")
+	var resp model.LabelResponse
+	decode(t, w, &resp)
+	if strings.Contains(w.Body.String(), f.share.Token) {
+		t.Fatalf("label response exposes the share token: %s", w.Body.String())
+	}
+	return resp.Label
+}
+
+func (f *deliveryFixture) scan(reference, businessToken, courier string) *httptest.ResponseRecorder {
+	return f.env.request("POST", "/api/v1/labels/"+reference+"/scan", model.ScanLabelRequest{CourierID: courier}, businessToken)
+}
+
+func (f *deliveryFixture) setWindow(t *testing.T, reference string, start, end time.Time) {
+	t.Helper()
+	w := f.env.request("PATCH", "/api/v1/labels/"+reference, model.UpdateLabelRequest{WindowStart: &start, WindowEnd: &end}, f.carrierToken)
+	expectStatus(t, w, http.StatusOK, "carrier sets window")
+}
+
+func findLog(logs []model.AccessLog, event, outcome, reason string) *model.AccessLog {
+	for i := range logs {
+		if logs[i].Event == event && logs[i].Outcome == outcome && logs[i].Reason == reason {
+			return &logs[i]
+		}
+	}
+	return nil
+}
+
+func TestDeliveryFlow(t *testing.T) {
+	env := setupTestEnv(t)
+	f := setupDelivery(t, env)
+	resolvePath := "/api/v1/resolve/" + f.share.Token
+
+	// The bare token is worthless without business credentials.
+	expectStatus(t, env.request("GET", resolvePath, nil, ""), http.StatusUnauthorized, "anonymous resolve")
+	expectStatus(t, env.request("GET", resolvePath, nil, f.otherToken), http.StatusForbidden, "unrelated business resolve")
+
+	// Retailer: delivery scope (street, no phone).
+	w := env.request("GET", resolvePath, nil, f.retailerToken)
+	expectStatus(t, w, http.StatusOK, "retailer resolve")
+	var res model.ResolveResponse
+	decode(t, w, &res)
+	if res.Scope != "delivery" || res.Address.Line1 != "12 Vault Street" || res.Address.Phone != "" {
+		t.Fatalf("retailer should get the delivery scope, got %+v", res)
+	}
+
+	// Carrier: zone only through normal resolve — no street, no name, no phone.
+	w = env.request("GET", resolvePath, nil, f.carrierToken)
+	expectStatus(t, w, http.StatusOK, "carrier resolve")
+	res = model.ResolveResponse{}
+	decode(t, w, &res)
+	if res.Scope != "zone" || res.Address.City != "Berlin" || res.Address.PostCode != "10115" {
+		t.Fatalf("carrier should get the zone, got %+v", res)
+	}
+	if res.Address.Line1 != "" || res.Address.Line2 != "" || res.Address.Recipient != "" || res.Address.Phone != "" {
+		t.Fatalf("carrier resolve leaked personal fields: %+v", res.Address)
+	}
+	for _, secret := range []string{"Vault Street", "Ada Lovelace", "+49301234567", "Flat 3"} {
+		if strings.Contains(w.Body.String(), secret) {
+			t.Fatalf("carrier resolve body contains %q", secret)
+		}
+	}
+
+	// The carrier prints a label for tomorrow: reference + zone, no personal data.
+	label := f.createLabel(t, 24*time.Hour)
+	if label.ZoneCode != "DE-BER-101" || label.ReferenceCode == "" || label.BusinessID != f.carrierID {
+		t.Fatalf("unexpected label: %+v", label)
+	}
+	if label.WindowStart == nil || label.WindowEnd == nil || label.DeliveredAt != nil {
+		t.Fatalf("label should carry its window and not be delivered: %+v", label)
+	}
+	w = env.request("GET", "/api/v1/labels/"+label.ReferenceCode+"/image", nil, "")
+	expectStatus(t, w, http.StatusOK, "label image")
+
+	// Scan before the window opens: refused, and the owner sees the attempt.
+	w = f.scan(label.ReferenceCode, f.carrierToken, "courier-17")
+	expectStatus(t, w, http.StatusForbidden, "scan before window")
+	if strings.Contains(w.Body.String(), "Vault Street") {
+		t.Fatal("refused scan returned the address")
+	}
+
+	// A different business cannot scan the carrier's label, even inside the window.
+	f.setWindow(t, label.ReferenceCode, time.Now().Add(-time.Minute), time.Now().Add(time.Hour))
+	expectStatus(t, f.scan(label.ReferenceCode, f.otherToken, "intruder-1"), http.StatusForbidden, "scan by a different business")
+	expectStatus(t, f.scan(label.ReferenceCode, f.retailerToken, "retail-1"), http.StatusForbidden, "scan by the retailer")
+
+	// Inside the window the carrier's courier gets the delivery address — and no phone.
+	w = f.scan(label.ReferenceCode, f.carrierToken, "courier-17")
+	expectStatus(t, w, http.StatusOK, "scan inside window")
+	var scanned model.ScanLabelResponse
+	decode(t, w, &scanned)
+	if scanned.Scope != "delivery" || scanned.Address.Line1 != "12 Vault Street" || scanned.Address.Recipient != "Ada Lovelace" ||
+		scanned.Address.City != "Berlin" || scanned.Reference != label.ReferenceCode {
+		t.Fatalf("scan should return the delivery address, got %+v", scanned)
+	}
+	if scanned.Address.Phone != "" || strings.Contains(w.Body.String(), "+49301234567") {
+		t.Fatalf("delivery-scope scan leaked the phone: %s", w.Body.String())
+	}
+
+	// The scan did not widen what normal resolve gives the carrier.
+	w = env.request("GET", resolvePath, nil, f.carrierToken)
+	expectStatus(t, w, http.StatusOK, "carrier resolve after scan")
+	if strings.Contains(w.Body.String(), "Vault Street") {
+		t.Fatal("carrier resolve returned the street after a scan")
+	}
+
+	// Delivered: the label is closed and the share expires.
+	expectStatus(t, env.request("POST", "/api/v1/labels/"+label.ReferenceCode+"/delivered", nil, f.otherToken),
+		http.StatusForbidden, "delivered by a different business")
+	w = env.request("POST", "/api/v1/labels/"+label.ReferenceCode+"/delivered", model.DeliveredLabelRequest{CourierID: "courier-17"}, f.carrierToken)
+	expectStatus(t, w, http.StatusOK, "delivered")
+	var delivered model.LabelResponse
+	decode(t, w, &delivered)
+	if delivered.Label.DeliveredAt == nil {
+		t.Fatalf("delivered_at not set: %+v", delivered.Label)
+	}
+	// Idempotent for retries.
+	expectStatus(t, env.request("POST", "/api/v1/labels/"+label.ReferenceCode+"/delivered", nil, f.carrierToken), http.StatusOK, "delivered twice")
+
+	// After delivery nothing resolves any more: not the scan, not the retailer's token, not the carrier's delegation.
+	w = f.scan(label.ReferenceCode, f.carrierToken, "courier-17")
+	expectStatus(t, w, http.StatusGone, "scan after delivered")
+	if strings.Contains(w.Body.String(), "Vault Street") {
+		t.Fatal("scan after delivery returned the address")
+	}
+	expectStatus(t, env.request("GET", resolvePath, nil, f.retailerToken), http.StatusGone, "retailer resolve after delivered")
+	expectStatus(t, env.request("GET", resolvePath, nil, f.carrierToken), http.StatusGone, "carrier resolve after delivered")
+	expectStatus(t, env.request("PATCH", "/api/v1/labels/"+label.ReferenceCode, model.UpdateLabelRequest{
+		WindowStart: ptrTime(time.Now().Add(-time.Minute)), WindowEnd: ptrTime(time.Now().Add(time.Hour)),
+	}, f.carrierToken), http.StatusGone, "reopen window after delivered")
+	// A fresh label on the expired share is refused too.
+	w = env.request("POST", "/api/v1/labels", model.CreateLabelRequest{ShareToken: f.share.Token}, f.carrierToken)
+	expectStatus(t, w, http.StatusGone, "new label after delivered")
+
+	// The owner's access log tells the whole story: who, when, which party, outcome.
+	logs := env.accessLogs(t, f.ownerToken, f.share.ID)
+	type want struct {
+		event, outcome, reason, business, courier string
+	}
+	for _, x := range []want{
+		{"resolve", "allowed", "", "ShopMart", ""},
+		{"resolve", "allowed", "", "SwiftParcel", ""},
+		{"scan", "refused", "window_not_open", "SwiftParcel", "courier-17"},
+		{"scan", "refused", "wrong_business", "Nosy Logistics", "intruder-1"},
+		{"scan", "refused", "wrong_business", "ShopMart", "retail-1"},
+		{"scan", "allowed", "", "SwiftParcel", "courier-17"},
+		{"delivered", "allowed", "", "SwiftParcel", "courier-17"},
+		{"scan", "refused", "already_delivered", "SwiftParcel", "courier-17"},
+	} {
+		found := false
+		for _, l := range logs {
+			if l.Event == x.event && l.Outcome == x.outcome && l.Reason == x.reason && l.BusinessName == x.business && l.CourierID == x.courier {
+				found = true
+				if l.AccessAt.IsZero() || l.BusinessID == "" {
+					t.Fatalf("log entry misses who/when: %+v", l)
+				}
+				if x.event != "resolve" && l.LabelReference != label.ReferenceCode {
+					t.Fatalf("log entry misses the label reference: %+v", l)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("owner's access log is missing %+v; got %+v", x, logs)
+		}
+	}
+	if n := len(logs); n != 9 { // 3 resolves (retailer, carrier x2) + 5 scans + delivered
+		t.Fatalf("expected 9 log entries, got %d: %+v", n, logs)
+	}
+	// Refused attempts consumed nothing: 3 resolves + 1 allowed scan.
+	if n := env.queryInt(t, `SELECT access_count FROM shares WHERE id = $1`, f.share.ID); n != 4 {
+		t.Fatalf("share access_count = %d, want 4", n)
+	}
+	if n := env.queryInt(t, `SELECT resolutions FROM usage_records WHERE user_id = $1`, f.owner.ID); n != 4 {
+		t.Fatalf("usage counter = %d, want 4", n)
+	}
+}
+
+func ptrTime(t time.Time) *time.Time { return &t }
+
+func TestScanRefusedAfterOwnerRevokes(t *testing.T) {
+	env := setupTestEnv(t)
+	f := setupDelivery(t, env)
+	label := f.createLabel(t, -time.Minute) // window already open
+
+	expectStatus(t, f.scan(label.ReferenceCode, f.carrierToken, "c-1"), http.StatusOK, "scan before revoke")
+
+	// The owner revokes the share: the next scan is refused although the window is open.
+	expectStatus(t, env.request("PATCH", "/api/v1/shares/"+f.share.ID+"/revoke", nil, f.ownerToken), http.StatusOK, "revoke share")
+	w := f.scan(label.ReferenceCode, f.carrierToken, "c-1")
+	expectStatus(t, w, http.StatusGone, "scan after owner revoked the share")
+	if strings.Contains(w.Body.String(), "Vault Street") {
+		t.Fatal("scan after revoke returned the address")
+	}
+	logs := env.accessLogs(t, f.ownerToken, f.share.ID)
+	if l := findLog(logs, "scan", "refused", "share_revoked"); l == nil || l.CourierID != "c-1" || l.BusinessName != "SwiftParcel" {
+		t.Fatalf("refused scan not in the owner's log: %+v", logs)
+	}
+}
+
+func TestScanRefusedAfterDelegationRevoked(t *testing.T) {
+	env := setupTestEnv(t)
+	f := setupDelivery(t, env)
+	label := f.createLabel(t, -time.Minute)
+
+	// The owner revokes only the carrier's delegation; the retailer keeps working.
+	w := env.request("GET", "/api/v1/shares/"+f.share.ID+"/delegations", nil, f.ownerToken)
+	expectStatus(t, w, http.StatusOK, "list delegations")
+	var delegations []model.Delegation
+	decode(t, w, &delegations)
+	revoked := false
+	for _, d := range delegations {
+		if d.ToBusinessID == f.carrierID {
+			expectStatus(t, env.request("PATCH", "/api/v1/delegations/"+d.ID+"/revoke", nil, f.ownerToken), http.StatusOK, "revoke delegation")
+			revoked = true
+		}
+	}
+	if !revoked {
+		t.Fatal("carrier delegation not listed for the owner")
+	}
+
+	expectStatus(t, f.scan(label.ReferenceCode, f.carrierToken, "c-2"), http.StatusForbidden, "scan after delegation revoked")
+	expectStatus(t, env.request("GET", "/api/v1/resolve/"+f.share.Token, nil, f.carrierToken), http.StatusForbidden, "carrier resolve after delegation revoked")
+	expectStatus(t, env.request("POST", "/api/v1/labels/"+label.ReferenceCode+"/delivered", nil, f.carrierToken), http.StatusForbidden, "delivered after delegation revoked")
+	expectStatus(t, env.request("GET", "/api/v1/resolve/"+f.share.Token, nil, f.retailerToken), http.StatusOK, "retailer resolve still works")
+
+	if l := findLog(env.accessLogs(t, f.ownerToken, f.share.ID), "scan", "refused", "not_delegated"); l == nil {
+		t.Fatal("refused scan not logged")
+	}
+}
+
+func TestScanWindowAndGrantRules(t *testing.T) {
+	env := setupTestEnv(t)
+	f := setupDelivery(t, env)
+
+	// courier_id is mandatory.
+	label := f.createLabel(t, -time.Minute)
+	expectStatus(t, f.scan(label.ReferenceCode, f.carrierToken, "  "), http.StatusBadRequest, "scan without courier_id")
+	expectStatus(t, f.scan("AP-NOPE-NOPE", f.carrierToken, "c"), http.StatusNotFound, "scan of unknown label")
+
+	// A label without a window cannot be scanned.
+	w := env.request("POST", "/api/v1/labels", model.CreateLabelRequest{ShareToken: f.share.Token}, f.carrierToken)
+	expectStatus(t, w, http.StatusCreated, "label without window")
+	var noWindow model.LabelResponse
+	decode(t, w, &noWindow)
+	expectStatus(t, f.scan(noWindow.Label.ReferenceCode, f.carrierToken, "c"), http.StatusConflict, "scan without window")
+
+	// After the window closed the address is out of reach again.
+	env.pool.Exec(context.Background(),
+		`UPDATE labels SET window_start = NOW() - INTERVAL '2 hours', window_end = NOW() - INTERVAL '1 hour' WHERE id = $1`, label.ID)
+	expectStatus(t, f.scan(label.ReferenceCode, f.carrierToken, "c"), http.StatusForbidden, "scan after window closed")
+
+	logs := env.accessLogs(t, f.ownerToken, f.share.ID)
+	for _, reason := range []string{"window_not_set", "window_closed"} {
+		if findLog(logs, "scan", "refused", reason) == nil {
+			t.Fatalf("missing refused scan %q in %+v", reason, logs)
+		}
+	}
+
+	// Window validation: ordered, not in the past, at most 72 hours, both ends.
+	now := time.Now()
+	for name, win := range map[string][2]time.Time{
+		"reversed":  {now.Add(2 * time.Hour), now.Add(time.Hour)},
+		"past":      {now.Add(-3 * time.Hour), now.Add(-2 * time.Hour)},
+		"too long":  {now, now.Add(73 * time.Hour)},
+		"zero size": {now.Add(time.Hour), now.Add(time.Hour)},
+	} {
+		w := env.request("PATCH", "/api/v1/labels/"+label.ReferenceCode, model.UpdateLabelRequest{WindowStart: &win[0], WindowEnd: &win[1]}, f.carrierToken)
+		expectStatus(t, w, http.StatusBadRequest, "window "+name)
+	}
+	w = env.request("PATCH", "/api/v1/labels/"+label.ReferenceCode, map[string]interface{}{"window_start": now}, f.carrierToken)
+	expectStatus(t, w, http.StatusBadRequest, "window with one end")
+	w = env.request("PATCH", "/api/v1/labels/"+label.ReferenceCode, model.UpdateLabelRequest{WindowStart: ptrTime(now), WindowEnd: ptrTime(now.Add(time.Hour))}, f.otherToken)
+	expectStatus(t, w, http.StatusForbidden, "window set by a different business")
+
+	// A delegation without scan_scope allows resolve but never a scan.
+	expectStatus(t, env.request("POST", "/api/v1/delegations", model.CreateDelegationRequest{
+		ShareID: f.share.ID, ToBusinessID: f.otherID, Scope: model.ScopeZone,
+	}, f.ownerToken), http.StatusCreated, "zone-only delegation")
+	start, end := now.Add(-time.Minute), now.Add(time.Hour)
+	w = env.request("POST", "/api/v1/labels", model.CreateLabelRequest{ShareToken: f.share.Token, WindowStart: &start, WindowEnd: &end}, f.otherToken)
+	expectStatus(t, w, http.StatusCreated, "label by zone-only business")
+	var zoneOnly model.LabelResponse
+	decode(t, w, &zoneOnly)
+	w = f.scan(zoneOnly.Label.ReferenceCode, f.otherToken, "c")
+	expectStatus(t, w, http.StatusForbidden, "scan without scan grant")
+	if strings.Contains(w.Body.String(), "Vault Street") {
+		t.Fatal("scan without grant returned the address")
+	}
+	if findLog(env.accessLogs(t, f.ownerToken, f.share.ID), "scan", "refused", "scan_not_granted") == nil {
+		t.Fatal("refused scan (no grant) not logged")
+	}
+}
+
+func TestScanCountsAgainstResolutionLimit(t *testing.T) {
+	env := setupTestEnv(t)
+	f := setupDelivery(t, env)
+	label := f.createLabel(t, -time.Minute)
+	ctx := context.Background()
+
+	if _, err := env.pool.Exec(ctx,
+		`INSERT INTO usage_records (user_id, month, resolutions) VALUES ($1, $2, 49)`, f.owner.ID, service.CurrentMonth()); err != nil {
+		t.Fatal(err)
+	}
+	expectStatus(t, f.scan(label.ReferenceCode, f.carrierToken, "c"), http.StatusOK, "scan at 49/50")
+	w := f.scan(label.ReferenceCode, f.carrierToken, "c")
+	expectStatus(t, w, http.StatusPaymentRequired, "scan over the limit")
+	if strings.Contains(w.Body.String(), "Vault Street") {
+		t.Fatal("scan over the limit returned the address")
+	}
+	if n := env.queryInt(t, `SELECT resolutions FROM usage_records WHERE user_id = $1`, f.owner.ID); n != 50 {
+		t.Fatalf("usage counter = %d, want 50", n)
+	}
+	if n := env.queryInt(t, `SELECT access_count FROM shares WHERE id = $1`, f.share.ID); n != 1 {
+		t.Fatalf("share access_count = %d, want 1", n)
+	}
+	if findLog(env.accessLogs(t, f.ownerToken, f.share.ID), "scan", "refused", "resolution_limit_reached") == nil {
+		t.Fatal("refused scan (limit) not logged")
+	}
+}
+
+func TestDelegationAndLabelAuthorization(t *testing.T) {
+	env := setupTestEnv(t)
+	f := setupDelivery(t, env)
+	addrID := f.share.AddressID
+
+	// Scan grants only exist on shares that require authentication; on a public
+	// share the token alone would already reveal the address.
+	public := env.createShare(t, f.ownerToken, model.CreateShareRequest{AddressID: addrID, Scope: model.ScopeFull})
+	w := env.request("POST", "/api/v1/delegations", model.CreateDelegationRequest{
+		ShareID: public.ID, ToBusinessID: f.carrierID, Scope: model.ScopeZone, ScanScope: model.ScopeDelivery,
+	}, f.ownerToken)
+	expectStatus(t, w, http.StatusBadRequest, "scan_scope on a public share")
+
+	// Nobody passes on more than they hold.
+	w = env.request("POST", "/api/v1/delegations", model.CreateDelegationRequest{
+		ShareToken: f.share.Token, ToBusinessID: f.otherID, Scope: model.ScopeFull,
+	}, f.retailerToken)
+	expectStatus(t, w, http.StatusBadRequest, "retailer delegating above its scope")
+	w = env.request("POST", "/api/v1/delegations", model.CreateDelegationRequest{
+		ShareToken: f.share.Token, ToBusinessID: f.otherID, Scope: model.ScopeVerify, ScanScope: model.ScopeFull,
+	}, f.retailerToken)
+	expectStatus(t, w, http.StatusBadRequest, "retailer delegating a scan scope above its own")
+	w = env.request("POST", "/api/v1/delegations", model.CreateDelegationRequest{
+		ShareToken: f.share.Token, ToBusinessID: f.carrierID, Scope: model.ScopeZone,
+	}, f.otherToken)
+	expectStatus(t, w, http.StatusForbidden, "business without a grant delegating")
+	w = env.request("POST", "/api/v1/delegations", model.CreateDelegationRequest{
+		ShareID: f.share.ID, ToBusinessID: "00000000-0000-0000-0000-000000000000", Scope: model.ScopeZone,
+	}, f.ownerToken)
+	expectStatus(t, w, http.StatusNotFound, "delegating to an unknown business")
+
+	// Labels: only the owner or a business with a grant.
+	strangerToken, _ := env.registerUser(t, "stranger@example.com", "password123", "Stranger")
+	expectStatus(t, env.request("POST", "/api/v1/labels", model.CreateLabelRequest{ShareID: f.share.ID}, strangerToken),
+		http.StatusNotFound, "label for someone else's share")
+	expectStatus(t, env.request("POST", "/api/v1/labels", model.CreateLabelRequest{ShareToken: f.share.Token}, f.otherToken),
+		http.StatusForbidden, "label by a business without a grant")
+	w = env.request("POST", "/api/v1/labels", model.CreateLabelRequest{ShareID: f.share.ID}, f.ownerToken)
+	expectStatus(t, w, http.StatusCreated, "label by the owner")
+	var ownerLabel model.LabelResponse
+	decode(t, w, &ownerLabel)
+	// An owner-made label belongs to no business, so nobody can scan it.
+	expectStatus(t, f.scan(ownerLabel.Label.ReferenceCode, f.carrierToken, "c"), http.StatusForbidden, "scan of an owner-made label")
+	if !strings.HasSuffix(ownerLabel.QRCodeURL, "/api/v1/labels/"+ownerLabel.Label.ReferenceCode+"/image") {
+		t.Fatalf("qr_code_url should be the label image, got %s", ownerLabel.QRCodeURL)
+	}
+
+	// An API key limited to "zone" cannot be used to pull more through a wider grant.
+	carrierUser, _ := env.registerUser(t, "carrier2@example.com", "password123", "Carrier 2")
+	zoneBizID, zoneBizToken := env.createBusiness(t, carrierUser, "ZoneOnly Key", "zone")
+	expectStatus(t, env.request("POST", "/api/v1/delegations", model.CreateDelegationRequest{
+		ShareID: f.share.ID, ToBusinessID: zoneBizID, Scope: model.ScopeFull, ScanScope: model.ScopeFull,
+	}, f.ownerToken), http.StatusCreated, "full delegation to a business")
+	w = env.request("GET", "/api/v1/resolve/"+f.share.Token, nil, zoneBizToken)
+	expectStatus(t, w, http.StatusOK, "resolve with zone-limited key")
+	if strings.Contains(w.Body.String(), "Vault Street") || !strings.Contains(w.Body.String(), `"scope":"zone"`) {
+		t.Fatalf("zone-limited API key got more than the zone: %s", w.Body.String())
+	}
+}
+
+func TestDeliveryWebhooks(t *testing.T) {
+	type received struct {
+		Event string                 `json:"event"`
+		Data  map[string]interface{} `json:"data"`
+	}
+	var mu sync.Mutex
+	var events []received
+	var signatures []string
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var e received
+		json.NewDecoder(r.Body).Decode(&e)
+		mu.Lock()
+		events = append(events, e)
+		signatures = append(signatures, r.Header.Get("X-AddrPass-Signature"))
+		mu.Unlock()
+	}))
+	defer sink.Close()
+
+	// The SSRF guard is relaxed here only so the test can deliver to a local listener.
+	env := setupTestEnvWith(t, router.Options{
+		Webhooks: &service.WebhookOptions{AllowInsecureHTTP: true, AllowPrivateNetworks: true},
+	})
+	f := setupDelivery(t, env)
+	w := env.request("POST", "/api/v1/webhooks", model.CreateWebhookRequest{URL: sink.URL, Events: []string{"scan", "delivered"}}, f.ownerToken)
+	expectStatus(t, w, http.StatusCreated, "create webhook")
+
+	label := f.createLabel(t, time.Hour)
+	expectStatus(t, f.scan(label.ReferenceCode, f.carrierToken, "courier-9"), http.StatusForbidden, "early scan")
+	f.setWindow(t, label.ReferenceCode, time.Now().Add(-time.Minute), time.Now().Add(time.Hour))
+	expectStatus(t, f.scan(label.ReferenceCode, f.carrierToken, "courier-9"), http.StatusOK, "scan")
+	expectStatus(t, env.request("POST", "/api/v1/labels/"+label.ReferenceCode+"/delivered", model.DeliveredLabelRequest{CourierID: "courier-9"}, f.carrierToken),
+		http.StatusOK, "delivered")
+	env.app.Webhooks.Wait()
+
+	mu.Lock()
+	defer mu.Unlock()
+	seen := map[string]int{}
+	for i, e := range events {
+		key := e.Event
+		if e.Event == "scan" {
+			key = fmt.Sprintf("scan:%v", e.Data["outcome"])
+		}
+		seen[key]++
+		if e.Data["label_reference"] != label.ReferenceCode || e.Data["courier_id"] != "courier-9" || e.Data["business_name"] != "SwiftParcel" {
+			t.Fatalf("webhook payload misses delivery details: %+v", e)
+		}
+		if !strings.HasPrefix(signatures[i], "sha256=") {
+			t.Fatalf("webhook not signed: %q", signatures[i])
+		}
+		if body, _ := json.Marshal(e.Data); strings.Contains(string(body), "Vault Street") {
+			t.Fatalf("webhook payload contains the address: %s", body)
+		}
+	}
+	if seen["scan:refused"] != 1 || seen["scan:allowed"] != 1 || seen["delivered"] != 1 || len(events) != 3 {
+		t.Fatalf("expected one refused scan, one allowed scan and one delivered event, got %v", seen)
 	}
 }

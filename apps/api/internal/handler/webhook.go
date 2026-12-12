@@ -34,7 +34,16 @@ func (h *WebhookHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	wh, err := h.webhooks.Create(r.Context(), userID, req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create webhook")
+		switch {
+		case errors.Is(err, service.ErrWebhookBlockedAddr):
+			writeError(w, http.StatusBadRequest, "webhook url must point to a public address")
+		case errors.Is(err, service.ErrWebhookInvalidURL):
+			writeError(w, http.StatusBadRequest, "webhook url must be a valid https url")
+		case errors.Is(err, service.ErrWebhookInvalidEvent):
+			writeError(w, http.StatusBadRequest, "unknown event; supported events: access, scan, delivered")
+		default:
+			writeError(w, http.StatusInternalServerError, "failed to create webhook")
+		}
 		return
 	}
 

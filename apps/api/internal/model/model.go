@@ -15,6 +15,7 @@ type Address struct {
 	ID        string    `json:"id"`
 	UserID    string    `json:"user_id"`
 	Label     string    `json:"label"`
+	Recipient string    `json:"recipient,omitempty"`
 	Line1     string    `json:"line1"`
 	Line2     string    `json:"line2,omitempty"`
 	City      string    `json:"city"`
@@ -49,7 +50,7 @@ type Share struct {
 	Token       string      `json:"token"`
 	AccessType  ShareAccess `json:"access_type"`
 	Scope       ShareScope  `json:"scope"`
-	Pin         string      `json:"pin,omitempty"`
+	HasPin      bool        `json:"has_pin"`
 	ExpiresAt   *time.Time  `json:"expires_at,omitempty"`
 	MaxAccesses *int        `json:"max_accesses,omitempty"`
 	AccessCount int         `json:"access_count"`
@@ -57,15 +58,32 @@ type Share struct {
 	CreatedAt   time.Time   `json:"created_at"`
 }
 
+// Access log event kinds and outcomes.
+const (
+	AccessEventResolve   = "resolve"
+	AccessEventScan      = "scan"
+	AccessEventDelivered = "delivered"
+
+	OutcomeAllowed = "allowed"
+	OutcomeRefused = "refused"
+)
+
+// AccessLog is one entry of a share's audit trail: who touched it, when,
+// on behalf of which party, and whether the attempt was allowed.
 type AccessLog struct {
-	ID           string    `json:"id"`
-	ShareID      string    `json:"share_id"`
-	IP           string    `json:"ip"`
-	UserAgent    string    `json:"user_agent"`
-	Country      string    `json:"country,omitempty"`
-	BusinessID   string    `json:"business_id,omitempty"`
-	BusinessName string    `json:"business_name,omitempty"`
-	AccessAt     time.Time `json:"access_at"`
+	ID             string    `json:"id"`
+	ShareID        string    `json:"share_id"`
+	Event          string    `json:"event"`
+	Outcome        string    `json:"outcome"`
+	Reason         string    `json:"reason,omitempty"`
+	IP             string    `json:"ip"`
+	UserAgent      string    `json:"user_agent"`
+	Country        string    `json:"country,omitempty"`
+	BusinessID     string    `json:"business_id,omitempty"`
+	BusinessName   string    `json:"business_name,omitempty"`
+	CourierID      string    `json:"courier_id,omitempty"`
+	LabelReference string    `json:"label_reference,omitempty"`
+	AccessAt       time.Time `json:"access_at"`
 }
 
 // Business & API key types
@@ -79,15 +97,15 @@ type Business struct {
 }
 
 type APIKey struct {
-	ID               string    `json:"id"`
-	BusinessID       string    `json:"business_id"`
-	ClientID         string    `json:"client_id"`
-	Name             string    `json:"name"`
-	Scopes           []string  `json:"scopes"`
-	RateLimitPerHour int       `json:"rate_limit_per_hour"`
-	Active           bool      `json:"active"`
+	ID               string     `json:"id"`
+	BusinessID       string     `json:"business_id"`
+	ClientID         string     `json:"client_id"`
+	Name             string     `json:"name"`
+	Scopes           []string   `json:"scopes"`
+	RateLimitPerHour int        `json:"rate_limit_per_hour"`
+	Active           bool       `json:"active"`
 	LastUsedAt       *time.Time `json:"last_used_at,omitempty"`
-	CreatedAt        time.Time `json:"created_at"`
+	CreatedAt        time.Time  `json:"created_at"`
 }
 
 type Webhook struct {
@@ -121,25 +139,27 @@ type AuthResponse struct {
 }
 
 type CreateAddressRequest struct {
-	Label    string `json:"label"`
-	Line1    string `json:"line1"`
-	Line2    string `json:"line2,omitempty"`
-	City     string `json:"city"`
-	State    string `json:"state,omitempty"`
-	PostCode string `json:"post_code"`
-	Country  string `json:"country"`
-	Phone    string `json:"phone,omitempty"`
+	Label     string `json:"label"`
+	Recipient string `json:"recipient,omitempty"`
+	Line1     string `json:"line1"`
+	Line2     string `json:"line2,omitempty"`
+	City      string `json:"city"`
+	State     string `json:"state,omitempty"`
+	PostCode  string `json:"post_code"`
+	Country   string `json:"country"`
+	Phone     string `json:"phone,omitempty"`
 }
 
 type UpdateAddressRequest struct {
-	Label    *string `json:"label,omitempty"`
-	Line1    *string `json:"line1,omitempty"`
-	Line2    *string `json:"line2,omitempty"`
-	City     *string `json:"city,omitempty"`
-	State    *string `json:"state,omitempty"`
-	PostCode *string `json:"post_code,omitempty"`
-	Country  *string `json:"country,omitempty"`
-	Phone    *string `json:"phone,omitempty"`
+	Label     *string `json:"label,omitempty"`
+	Recipient *string `json:"recipient,omitempty"`
+	Line1     *string `json:"line1,omitempty"`
+	Line2     *string `json:"line2,omitempty"`
+	City      *string `json:"city,omitempty"`
+	State     *string `json:"state,omitempty"`
+	PostCode  *string `json:"post_code,omitempty"`
+	Country   *string `json:"country,omitempty"`
+	Phone     *string `json:"phone,omitempty"`
 }
 
 type CreateShareRequest struct {
@@ -198,6 +218,13 @@ type WebhookEvent struct {
 	Data      interface{} `json:"data"`
 }
 
+// Webhook event names.
+const (
+	WebhookEventAccess    = "access"
+	WebhookEventScan      = "scan"
+	WebhookEventDelivered = "delivered"
+)
+
 type AccessEvent struct {
 	ShareID      string `json:"share_id"`
 	Token        string `json:"token"`
@@ -205,6 +232,29 @@ type AccessEvent struct {
 	UserAgent    string `json:"user_agent"`
 	BusinessName string `json:"business_name,omitempty"`
 	Scope        string `json:"scope"`
+}
+
+// ScanEvent is the webhook payload for a courier scan (allowed or refused).
+type ScanEvent struct {
+	ShareID        string `json:"share_id"`
+	LabelReference string `json:"label_reference"`
+	BusinessID     string `json:"business_id"`
+	BusinessName   string `json:"business_name,omitempty"`
+	CourierID      string `json:"courier_id"`
+	Outcome        string `json:"outcome"`
+	Reason         string `json:"reason,omitempty"`
+	Scope          string `json:"scope,omitempty"`
+	IP             string `json:"ip"`
+}
+
+// DeliveredEvent is the webhook payload sent when a label is marked delivered.
+type DeliveredEvent struct {
+	ShareID        string    `json:"share_id"`
+	LabelReference string    `json:"label_reference"`
+	BusinessID     string    `json:"business_id"`
+	BusinessName   string    `json:"business_name,omitempty"`
+	CourierID      string    `json:"courier_id,omitempty"`
+	DeliveredAt    time.Time `json:"delivered_at"`
 }
 
 // Delegation types
@@ -215,6 +265,7 @@ type Delegation struct {
 	FromBusinessID string     `json:"from_business_id,omitempty"`
 	ToBusinessID   string     `json:"to_business_id"`
 	Scope          ShareScope `json:"scope"`
+	ScanScope      ShareScope `json:"scan_scope,omitempty"`
 	ExpiresAt      *time.Time `json:"expires_at,omitempty"`
 	MaxAccesses    *int       `json:"max_accesses,omitempty"`
 	AccessCount    int        `json:"access_count"`
@@ -223,47 +274,81 @@ type Delegation struct {
 	CreatedAt      time.Time  `json:"created_at"`
 }
 
+// CreateDelegationRequest identifies the share by id, or by token for
+// businesses that only hold the token.
 type CreateDelegationRequest struct {
-	ShareID      string     `json:"share_id"`
+	ShareID      string     `json:"share_id,omitempty"`
+	ShareToken   string     `json:"share_token,omitempty"`
 	ToBusinessID string     `json:"to_business_id"`
 	Scope        ShareScope `json:"scope,omitempty"`
-	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
-	MaxAccesses  *int       `json:"max_accesses,omitempty"`
-	Note         string     `json:"note,omitempty"`
+	// ScanScope grants courier scans (POST /labels/{reference}/scan) up to this
+	// scope inside the label's delivery window. Empty means no scanning.
+	ScanScope   ShareScope `json:"scan_scope,omitempty"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	MaxAccesses *int       `json:"max_accesses,omitempty"`
+	Note        string     `json:"note,omitempty"`
 }
 
 // Label types
 
 type Label struct {
-	ID            string    `json:"id"`
-	ShareID       string    `json:"share_id"`
-	BusinessID    string    `json:"business_id,omitempty"`
-	ReferenceCode string    `json:"reference_code"`
-	ZoneCode      string    `json:"zone_code"`
-	Format        string    `json:"format"`
-	CreatedAt     time.Time `json:"created_at"`
+	ID            string     `json:"id"`
+	ShareID       string     `json:"share_id"`
+	BusinessID    string     `json:"business_id,omitempty"`
+	ReferenceCode string     `json:"reference_code"`
+	ZoneCode      string     `json:"zone_code"`
+	Format        string     `json:"format"`
+	WindowStart   *time.Time `json:"window_start,omitempty"`
+	WindowEnd     *time.Time `json:"window_end,omitempty"`
+	DeliveredAt   *time.Time `json:"delivered_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
 }
 
+// CreateLabelRequest identifies the share by id (owner) or by token (business).
 type CreateLabelRequest struct {
-	ShareID string `json:"share_id"`
-	Format  string `json:"format,omitempty"`
+	ShareID     string     `json:"share_id,omitempty"`
+	ShareToken  string     `json:"share_token,omitempty"`
+	Format      string     `json:"format,omitempty"`
+	WindowStart *time.Time `json:"window_start,omitempty"`
+	WindowEnd   *time.Time `json:"window_end,omitempty"`
+}
+
+type UpdateLabelRequest struct {
+	WindowStart *time.Time `json:"window_start"`
+	WindowEnd   *time.Time `json:"window_end"`
 }
 
 type LabelResponse struct {
-	Label    Label  `json:"label"`
+	Label     Label  `json:"label"`
 	QRCodeURL string `json:"qr_code_url"`
+}
+
+type ScanLabelRequest struct {
+	CourierID string `json:"courier_id"`
+}
+
+type ScanLabelResponse struct {
+	Address     Address   `json:"address"`
+	Scope       string    `json:"scope"`
+	Reference   string    `json:"reference_code"`
+	WindowStart time.Time `json:"window_start"`
+	WindowEnd   time.Time `json:"window_end"`
+}
+
+type DeliveredLabelRequest struct {
+	CourierID string `json:"courier_id,omitempty"`
 }
 
 // OAuth2 types
 
 type OAuthApp struct {
-	ID           string   `json:"id"`
-	BusinessID   string   `json:"business_id"`
-	Name         string   `json:"name"`
-	LogoURL      string   `json:"logo_url,omitempty"`
-	RedirectURIs []string `json:"redirect_uris"`
-	ClientID     string   `json:"client_id"`
-	Active       bool     `json:"active"`
+	ID           string    `json:"id"`
+	BusinessID   string    `json:"business_id"`
+	Name         string    `json:"name"`
+	LogoURL      string    `json:"logo_url,omitempty"`
+	RedirectURIs []string  `json:"redirect_uris"`
+	ClientID     string    `json:"client_id"`
+	Active       bool      `json:"active"`
 	CreatedAt    time.Time `json:"created_at"`
 }
 

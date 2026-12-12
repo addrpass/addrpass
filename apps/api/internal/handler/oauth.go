@@ -118,6 +118,10 @@ func (h *OAuthHandler) Consent(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "application not found")
 		case errors.Is(err, service.ErrInvalidRedirectURI):
 			writeError(w, http.StatusBadRequest, "invalid redirect_uri")
+		case errors.Is(err, service.ErrAddressNotFound):
+			writeError(w, http.StatusNotFound, "address not found")
+		case errors.Is(err, service.ErrInvalidScope):
+			writeError(w, http.StatusBadRequest, "invalid scope")
 		default:
 			writeError(w, http.StatusInternalServerError, "failed to create authorization code")
 		}

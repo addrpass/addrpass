@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/addrpass/addrpass/apps/api/internal/model"
+	"github.com/addrpass/addrpass/apps/api/internal/token"
 )
 
 var (
@@ -108,6 +108,18 @@ func (s *OAuthService) CreateAuthorizationCode(ctx context.Context, userID strin
 		return "", err
 	}
 
+	// The address must be one of the consenting user's own.
+	var owned bool
+	err = s.db.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM addresses WHERE id = $1 AND user_id = $2)`, req.AddressID, userID,
+	).Scan(&owned)
+	if err != nil && !isInvalidInput(err) {
+		return "", err
+	}
+	if !owned {
+		return "", ErrAddressNotFound
+	}
+
 	code, err := generateAuthCode()
 	if err != nil {
 		return "", err
@@ -116,6 +128,9 @@ func (s *OAuthService) CreateAuthorizationCode(ctx context.Context, userID strin
 	scope := req.Scope
 	if scope == "" {
 		scope = "full"
+	}
+	if !validScope(model.ShareScope(scope)) {
+		return "", ErrInvalidScope
 	}
 
 	_, err = s.db.Exec(ctx,
@@ -177,8 +192,14 @@ func (s *OAuthService) ExchangeCode(ctx context.Context, req model.TokenExchange
 		return nil, ErrRedirectURIMismatch
 	}
 
-	// Mark code as used
-	_, _ = s.db.Exec(ctx, `UPDATE authorization_codes SET used = TRUE WHERE id = $1`, ac.ID)
+	// Mark the code as used atomically: of two concurrent exchanges only one wins.
+	tag, err := s.db.Exec(ctx, `UPDATE authorization_codes SET used = TRUE WHERE id = $1 AND used = FALSE`, ac.ID)
+	if err != nil {
+		return nil, err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, ErrAuthCodeUsed
+	}
 
 	// Create a share on behalf of the user
 	shareToken, err := generateToken()
@@ -199,17 +220,9 @@ func (s *OAuthService) ExchangeCode(ctx context.Context, req model.TokenExchange
 
 	// Generate a business access token
 	expiresIn := 86400 // 24 hours
-	claims := jwt.MapClaims{
-		"sub":           ac.BusinessID,
-		"type":          "business",
-		"business_name": businessName,
-		"scopes":        []string{string(ac.Scope)},
-		"share_id":      shareID,
-		"iat":           time.Now().Unix(),
-		"exp":           time.Now().Add(time.Duration(expiresIn) * time.Second).Unix(),
-	}
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	signed, err := token.SignedString([]byte(s.jwtSecret))
+	signed, err := token.IssueBusiness(s.jwtSecret, token.Business{
+		ID: ac.BusinessID, Name: businessName, Scopes: []string{string(ac.Scope)}, ShareID: shareID,
+	}, time.Duration(expiresIn)*time.Second)
 	if err != nil {
 		return nil, err
 	}

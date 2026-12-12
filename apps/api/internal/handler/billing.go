@@ -43,12 +43,12 @@ func (h *BillingHandler) GetUsage(w http.ResponseWriter, r *http.Request) {
 func (h *BillingHandler) GetPlanLimits(w http.ResponseWriter, r *http.Request) {
 	plans := map[string]interface{}{
 		"free": map[string]interface{}{
-			"price":        0,
-			"addresses":    3,
-			"shares":       10,
-			"resolutions":  50,
-			"hard_limit":   true,
-			"features":     []string{"QR codes", "PIN protection", "Expiration", "Access logs"},
+			"price":       0,
+			"addresses":   3,
+			"shares":      10,
+			"resolutions": 50,
+			"hard_limit":  true,
+			"features":    []string{"QR codes", "PIN protection", "Expiration", "Access logs"},
 		},
 		"pro": map[string]interface{}{
 			"price":        9,
@@ -69,12 +69,12 @@ func (h *BillingHandler) GetPlanLimits(w http.ResponseWriter, r *http.Request) {
 			"features":     []string{"Everything in Pro", "API keys", "OAuth2", "Delegations", "Shipping labels", "Team management"},
 		},
 		"enterprise": map[string]interface{}{
-			"price":        -1,
-			"addresses":    -1,
-			"shares":       -1,
-			"resolutions":  -1,
-			"hard_limit":   false,
-			"features":     []string{"Everything in Business", "Unlimited resolutions", "SLA", "Dedicated support", "Data residency"},
+			"price":       -1,
+			"addresses":   -1,
+			"shares":      -1,
+			"resolutions": -1,
+			"hard_limit":  false,
+			"features":    []string{"Everything in Business", "Unlimited resolutions", "SLA", "Dedicated support", "Data residency"},
 		},
 	}
 

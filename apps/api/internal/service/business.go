@@ -5,15 +5,14 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
-	"fmt"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/addrpass/addrpass/apps/api/internal/model"
+	"github.com/addrpass/addrpass/apps/api/internal/token"
 )
 
 var (
@@ -194,21 +193,15 @@ func (s *BusinessService) OAuthToken(ctx context.Context, req model.OAuthTokenRe
 	}
 
 	// Update last_used_at
-	_, _ = s.db.Exec(ctx, `UPDATE api_keys SET last_used_at = NOW() WHERE id = $1`, keyID)
-
-	// Generate JWT with business claims
-	expiresIn := 3600 // 1 hour
-	claims := jwt.MapClaims{
-		"sub":           businessID,
-		"type":          "business",
-		"business_name": businessName,
-		"scopes":        scopes,
-		"key_id":        keyID,
-		"iat":           time.Now().Unix(),
-		"exp":           time.Now().Add(time.Duration(expiresIn) * time.Second).Unix(),
+	if _, err := s.db.Exec(ctx, `UPDATE api_keys SET last_used_at = NOW() WHERE id = $1`, keyID); err != nil {
+		return nil, err
 	}
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	signed, err := token.SignedString([]byte(s.jwtSecret))
+
+	// Issue a business token (distinct audience/type from user tokens)
+	expiresIn := 3600 // 1 hour
+	signed, err := token.IssueBusiness(s.jwtSecret, token.Business{
+		ID: businessID, Name: businessName, Scopes: scopes, KeyID: keyID,
+	}, time.Duration(expiresIn)*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -227,42 +220,6 @@ func (s *BusinessService) OAuthToken(ctx context.Context, req model.OAuthTokenRe
 		ExpiresIn:   expiresIn,
 		Scope:       scopeStr,
 	}, nil
-}
-
-// ValidateBusinessToken parses a business JWT and returns business info.
-func (s *BusinessService) ValidateBusinessToken(tokenStr, jwtSecret string) (businessID, businessName string, scopes []string, err error) {
-	token, err := jwt.Parse(tokenStr, func(t *jwt.Token) (interface{}, error) {
-		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, jwt.ErrSignatureInvalid
-		}
-		return []byte(jwtSecret), nil
-	})
-	if err != nil || !token.Valid {
-		return "", "", nil, fmt.Errorf("invalid token")
-	}
-
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok {
-		return "", "", nil, fmt.Errorf("invalid claims")
-	}
-
-	tokenType, _ := claims["type"].(string)
-	if tokenType != "business" {
-		return "", "", nil, fmt.Errorf("not a business token")
-	}
-
-	businessID, _ = claims["sub"].(string)
-	businessName, _ = claims["business_name"].(string)
-
-	if scopesRaw, ok := claims["scopes"].([]interface{}); ok {
-		for _, s := range scopesRaw {
-			if str, ok := s.(string); ok {
-				scopes = append(scopes, str)
-			}
-		}
-	}
-
-	return businessID, businessName, scopes, nil
 }
 
 func generateClientID() (string, error) {

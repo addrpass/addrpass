@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -46,52 +48,44 @@ func CurrentMonth() string {
 	return time.Now().UTC().Format("2006-01")
 }
 
-// IncrementResolutions atomically increments the resolution counter for the current month.
-// Returns the new count and whether the resolution should be allowed.
-func (s *BillingService) IncrementResolutions(ctx context.Context, userID string) (count int, allowed bool, err error) {
-	month := CurrentMonth()
+// ErrResolutionLimit is returned when the owner's plan has a hard monthly
+// resolution limit and it has been reached.
+var ErrResolutionLimit = errors.New("monthly resolution limit reached")
 
-	// Upsert usage record and increment
-	err = s.db.QueryRow(ctx,
+// consumeResolution counts one resolution against the share owner's monthly
+// quota. It runs inside the caller's transaction, so the count only sticks if
+// the access itself commits, and on hard-limit plans the increment is
+// conditional: when the limit is already reached nothing is written and
+// ErrResolutionLimit is returned. Token resolutions and courier scans both
+// go through here.
+func consumeResolution(ctx context.Context, tx pgx.Tx, ownerID string) error {
+	var plan string
+	if err := tx.QueryRow(ctx, `SELECT plan FROM users WHERE id = $1`, ownerID).Scan(&plan); err != nil {
+		return err
+	}
+
+	limit := -1 // no hard limit: always count (overage is billed)
+	if cfg, ok := PlanLimits[plan]; ok && cfg.HardLimit && cfg.ResolutionsPerMonth >= 0 {
+		limit = cfg.ResolutionsPerMonth
+	}
+	if limit == 0 {
+		return ErrResolutionLimit
+	}
+
+	var count int
+	err := tx.QueryRow(ctx,
 		`INSERT INTO usage_records (user_id, month, resolutions)
 		 VALUES ($1, $2, 1)
 		 ON CONFLICT (user_id, month)
 		 DO UPDATE SET resolutions = usage_records.resolutions + 1
+		 WHERE $3::int < 0 OR usage_records.resolutions < $3::int
 		 RETURNING resolutions`,
-		userID, month,
+		ownerID, CurrentMonth(), limit,
 	).Scan(&count)
-	if err != nil {
-		return 0, false, err
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrResolutionLimit
 	}
-
-	// Check plan limits
-	var plan string
-	err = s.db.QueryRow(ctx, `SELECT plan FROM users WHERE id = $1`, userID).Scan(&plan)
-	if err != nil {
-		return count, true, nil // Allow on error (don't block service)
-	}
-
-	config, ok := PlanLimits[plan]
-	if !ok {
-		return count, true, nil
-	}
-
-	// Unlimited plan
-	if config.ResolutionsPerMonth < 0 {
-		return count, true, nil
-	}
-
-	// Within limit
-	if count <= config.ResolutionsPerMonth {
-		return count, true, nil
-	}
-
-	// Over limit — hard limit rejects, soft limit allows (bills overage)
-	if config.HardLimit {
-		return count, false, nil
-	}
-
-	return count, true, nil
+	return err
 }
 
 // GetMonthlyUsage returns the current month's resolution count for a user.

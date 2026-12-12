@@ -5,18 +5,20 @@ import (
 	"errors"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/addrpass/addrpass/apps/api/internal/model"
+	"github.com/addrpass/addrpass/apps/api/internal/token"
 )
 
+const userTokenTTL = 7 * 24 * time.Hour
+
 var (
-	ErrEmailTaken    = errors.New("email already taken")
-	ErrInvalidCreds  = errors.New("invalid email or password")
-	ErrUserNotFound  = errors.New("user not found")
+	ErrEmailTaken   = errors.New("email already taken")
+	ErrInvalidCreds = errors.New("invalid email or password")
+	ErrUserNotFound = errors.New("user not found")
 )
 
 type AuthService struct {
@@ -47,12 +49,12 @@ func (s *AuthService) Register(ctx context.Context, req model.RegisterRequest) (
 		return nil, err
 	}
 
-	token, err := s.generateToken(user.ID)
+	signed, err := s.generateToken(user.ID)
 	if err != nil {
 		return nil, err
 	}
 
-	return &model.AuthResponse{Token: token, User: user}, nil
+	return &model.AuthResponse{Token: signed, User: user}, nil
 }
 
 func (s *AuthService) Login(ctx context.Context, req model.LoginRequest) (*model.AuthResponse, error) {
@@ -72,12 +74,12 @@ func (s *AuthService) Login(ctx context.Context, req model.LoginRequest) (*model
 		return nil, ErrInvalidCreds
 	}
 
-	token, err := s.generateToken(user.ID)
+	signed, err := s.generateToken(user.ID)
 	if err != nil {
 		return nil, err
 	}
 
-	return &model.AuthResponse{Token: token, User: user}, nil
+	return &model.AuthResponse{Token: signed, User: user}, nil
 }
 
 func (s *AuthService) GetUser(ctx context.Context, userID string) (*model.User, error) {
@@ -96,13 +98,7 @@ func (s *AuthService) GetUser(ctx context.Context, userID string) (*model.User, 
 }
 
 func (s *AuthService) generateToken(userID string) (string, error) {
-	claims := jwt.MapClaims{
-		"sub": userID,
-		"iat": time.Now().Unix(),
-		"exp": time.Now().Add(7 * 24 * time.Hour).Unix(),
-	}
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString([]byte(s.jwtSecret))
+	return token.IssueUser(s.jwtSecret, userID, userTokenTTL)
 }
 
 func isDuplicateKey(err error) bool {

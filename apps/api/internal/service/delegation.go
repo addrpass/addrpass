@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/addrpass/addrpass/apps/api/internal/model"
+	"github.com/addrpass/addrpass/apps/api/internal/token"
 )
 
 var (
@@ -18,14 +19,18 @@ var (
 	ErrDelegationMaxHits  = errors.New("delegation max accesses reached")
 	ErrNotDelegated       = errors.New("business is not delegated for this share")
 	ErrCannotDelegateUp   = errors.New("cannot delegate higher scope than you have")
+	ErrInvalidScope       = errors.New("invalid scope")
+	// A scan grant is only meaningful when the token alone reveals nothing, i.e.
+	// when the share requires business authentication.
+	ErrScanNeedsAuthenticatedShare = errors.New("scan_scope requires a share with access_type \"authenticated\"")
 )
 
-// Scope hierarchy: full > delivery > zone > verify
-var scopeLevel = map[model.ShareScope]int{
-	model.ScopeFull:     4,
-	model.ScopeDelivery: 3,
-	model.ScopeZone:     2,
-	model.ScopeVerify:   1,
+const delegationColumns = `id, share_id, COALESCE(from_business_id::text, ''), to_business_id, scope,
+	COALESCE(scan_scope, ''), expires_at, max_accesses, access_count, active, note, created_at`
+
+func scanDelegation(row pgx.Row, d *model.Delegation) error {
+	return row.Scan(&d.ID, &d.ShareID, &d.FromBusinessID, &d.ToBusinessID, &d.Scope, &d.ScanScope,
+		&d.ExpiresAt, &d.MaxAccesses, &d.AccessCount, &d.Active, &d.Note, &d.CreatedAt)
 }
 
 type DelegationService struct {
@@ -39,59 +44,88 @@ func NewDelegationService(db *pgxpool.Pool) *DelegationService {
 // CreateByUser creates a delegation from the share owner to a business.
 // The user must own the share.
 func (s *DelegationService) CreateByUser(ctx context.Context, userID string, req model.CreateDelegationRequest) (*model.Delegation, error) {
-	// Verify user owns the share
-	var shareScope model.ShareScope
-	var count int
-	err := s.db.QueryRow(ctx,
-		`SELECT COUNT(*), scope FROM shares WHERE id = $1 AND user_id = $2 AND active = TRUE GROUP BY scope`,
-		req.ShareID, userID,
-	).Scan(&count, &shareScope)
-	if err != nil || count == 0 {
-		return nil, ErrShareNotFound
-	}
-
-	scope := req.Scope
-	if scope == "" {
-		scope = shareScope
-	}
-
-	// Cannot delegate higher scope than the share itself
-	if scopeLevel[scope] > scopeLevel[shareScope] {
-		return nil, ErrCannotDelegateUp
-	}
-
-	return s.insertDelegation(ctx, req.ShareID, "", req.ToBusinessID, scope, req.ExpiresAt, req.MaxAccesses, req.Note)
-}
-
-// CreateByBusiness creates a sub-delegation from one business to another.
-// The from_business must already have a valid delegation for this share.
-func (s *DelegationService) CreateByBusiness(ctx context.Context, fromBusinessID string, req model.CreateDelegationRequest) (*model.Delegation, error) {
-	// Verify the from_business has a valid delegation
-	parentScope, err := s.getEffectiveScope(ctx, req.ShareID, fromBusinessID)
+	st, err := s.findShare(ctx, req)
 	if err != nil {
 		return nil, err
 	}
+	if st.OwnerID != userID {
+		return nil, ErrShareNotFound
+	}
+	if err := st.live(time.Now()); err != nil {
+		return nil, ErrShareNotFound
+	}
+	// The owner can hand out anything up to the share's own scope.
+	return s.create(ctx, st, "", grant{Scope: st.Scope, ScanScope: st.Scope}, req)
+}
 
+// CreateByBusiness creates a sub-delegation from one business to another
+// (e.g. a retailer handing a parcel to a carrier). The delegating business
+// must hold a valid grant itself and can never pass on more than it has.
+func (s *DelegationService) CreateByBusiness(ctx context.Context, from *token.Business, req model.CreateDelegationRequest) (*model.Delegation, error) {
+	st, err := s.findShare(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	if err := st.live(now); err != nil {
+		return nil, err
+	}
+	g, err := grantFor(ctx, s.db, st, from, now, false)
+	if err != nil {
+		return nil, err
+	}
+	return s.create(ctx, st, from.ID, *g, req)
+}
+
+func (s *DelegationService) findShare(ctx context.Context, req model.CreateDelegationRequest) (*shareState, error) {
+	if req.ShareID != "" {
+		return loadShare(ctx, s.db, "id", req.ShareID, false)
+	}
+	return loadShare(ctx, s.db, "token", req.ShareToken, false)
+}
+
+// create validates the requested scopes against what the delegator holds and inserts the row.
+func (s *DelegationService) create(ctx context.Context, st *shareState, fromBizID string, held grant, req model.CreateDelegationRequest) (*model.Delegation, error) {
 	scope := req.Scope
 	if scope == "" {
-		scope = parentScope
+		scope = held.Scope
 	}
-
-	if scopeLevel[scope] > scopeLevel[parentScope] {
+	if !validScope(scope) {
+		return nil, ErrInvalidScope
+	}
+	if scopeLevel[scope] > scopeLevel[held.Scope] {
 		return nil, ErrCannotDelegateUp
 	}
 
-	return s.insertDelegation(ctx, req.ShareID, fromBusinessID, req.ToBusinessID, scope, req.ExpiresAt, req.MaxAccesses, req.Note)
-}
+	if req.ScanScope != "" {
+		if !validScope(req.ScanScope) {
+			return nil, ErrInvalidScope
+		}
+		if held.ScanScope == "" || scopeLevel[req.ScanScope] > scopeLevel[held.ScanScope] {
+			return nil, ErrCannotDelegateUp
+		}
+		if st.AccessType != model.ShareAccessAuthenticated {
+			return nil, ErrScanNeedsAuthenticatedShare
+		}
+	}
 
-func (s *DelegationService) insertDelegation(ctx context.Context, shareID, fromBizID, toBizID string, scope model.ShareScope, expiresAt *time.Time, maxAccesses *int, note string) (*model.Delegation, error) {
+	var exists bool
+	err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM businesses WHERE id = $1)`, req.ToBusinessID).Scan(&exists)
+	if err != nil && !isInvalidInput(err) {
+		return nil, err
+	}
+	if !exists {
+		return nil, ErrBusinessNotFound
+	}
+
 	var d model.Delegation
-	err := s.db.QueryRow(ctx,
-		`INSERT INTO delegations (share_id, from_business_id, to_business_id, scope, expires_at, max_accesses, note)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)
-		 RETURNING id, share_id, COALESCE(from_business_id::text, ''), to_business_id, scope, expires_at, max_accesses, access_count, active, note, created_at`,
-		shareID, nilIfEmpty(fromBizID), toBizID, scope, expiresAt, maxAccesses, note,
-	).Scan(&d.ID, &d.ShareID, &d.FromBusinessID, &d.ToBusinessID, &d.Scope, &d.ExpiresAt, &d.MaxAccesses, &d.AccessCount, &d.Active, &d.Note, &d.CreatedAt)
+	err = scanDelegation(s.db.QueryRow(ctx,
+		`INSERT INTO delegations (share_id, from_business_id, to_business_id, scope, scan_scope, expires_at, max_accesses, note)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		 RETURNING `+delegationColumns,
+		st.ID, nilIfEmpty(fromBizID), req.ToBusinessID, scope, nilIfEmpty(string(req.ScanScope)),
+		req.ExpiresAt, req.MaxAccesses, req.Note,
+	), &d)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +141,22 @@ func (s *DelegationService) ListForShare(ctx context.Context, userID, shareID st
 		return nil, ErrShareNotFound
 	}
 
-	return s.queryDelegations(ctx, `SELECT id, share_id, COALESCE(from_business_id::text, ''), to_business_id, scope, expires_at, max_accesses, access_count, active, note, created_at FROM delegations WHERE share_id = $1 ORDER BY created_at DESC`, shareID)
+	rows, err := s.db.Query(ctx,
+		`SELECT `+delegationColumns+` FROM delegations WHERE share_id = $1 ORDER BY created_at DESC, id DESC`, shareID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	delegations := []model.Delegation{}
+	for rows.Next() {
+		var d model.Delegation
+		if err := scanDelegation(rows, &d); err != nil {
+			return nil, err
+		}
+		delegations = append(delegations, d)
+	}
+	return delegations, rows.Err()
 }
 
 // Revoke deactivates a delegation. Only the share owner can do this.
@@ -118,114 +167,13 @@ func (s *DelegationService) Revoke(ctx context.Context, userID, delegationID str
 		delegationID, userID,
 	)
 	if err != nil {
+		if isInvalidInput(err) {
+			return ErrDelegationNotFound
+		}
 		return err
 	}
 	if result.RowsAffected() == 0 {
 		return ErrDelegationNotFound
 	}
 	return nil
-}
-
-// getEffectiveScope returns the scope a business has for a given share,
-// either through direct delegation or the share's delegated_to_business_id.
-func (s *DelegationService) getEffectiveScope(ctx context.Context, shareID, businessID string) (model.ShareScope, error) {
-	var scope model.ShareScope
-	var active bool
-	var expiresAt *time.Time
-	var maxAccesses *int
-	var accessCount int
-
-	err := s.db.QueryRow(ctx,
-		`SELECT scope, active, expires_at, max_accesses, access_count FROM delegations
-		 WHERE share_id = $1 AND to_business_id = $2 AND active = TRUE
-		 ORDER BY created_at DESC LIMIT 1`,
-		shareID, businessID,
-	).Scan(&scope, &active, &expiresAt, &maxAccesses, &accessCount)
-
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", ErrNotDelegated
-		}
-		return "", err
-	}
-
-	if !active {
-		return "", ErrDelegationRevoked
-	}
-	if expiresAt != nil && time.Now().After(*expiresAt) {
-		return "", ErrDelegationExpired
-	}
-	if maxAccesses != nil && accessCount >= *maxAccesses {
-		return "", ErrDelegationMaxHits
-	}
-
-	return scope, nil
-}
-
-// ResolveWithDelegation resolves a share token using a business delegation.
-// Returns the address scoped to the delegation's scope (not the share's scope).
-func (s *DelegationService) ResolveWithDelegation(ctx context.Context, shareToken, businessID string) (model.ShareScope, string, error) {
-	// Find the share
-	var shareID string
-	err := s.db.QueryRow(ctx, `SELECT id FROM shares WHERE token = $1 AND active = TRUE`, shareToken).Scan(&shareID)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", "", ErrShareNotFound
-		}
-		return "", "", err
-	}
-
-	// Find delegation for this business
-	var delegationID string
-	var scope model.ShareScope
-	var active bool
-	var expiresAt *time.Time
-	var maxAccesses *int
-	var accessCount int
-
-	err = s.db.QueryRow(ctx,
-		`SELECT id, scope, active, expires_at, max_accesses, access_count FROM delegations
-		 WHERE share_id = $1 AND to_business_id = $2 AND active = TRUE
-		 ORDER BY created_at DESC LIMIT 1`,
-		shareID, businessID,
-	).Scan(&delegationID, &scope, &active, &expiresAt, &maxAccesses, &accessCount)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return "", "", ErrNotDelegated
-		}
-		return "", "", err
-	}
-
-	if expiresAt != nil && time.Now().After(*expiresAt) {
-		return "", "", ErrDelegationExpired
-	}
-	if maxAccesses != nil && accessCount >= *maxAccesses {
-		return "", "", ErrDelegationMaxHits
-	}
-
-	// Increment delegation access count
-	_, _ = s.db.Exec(ctx, `UPDATE delegations SET access_count = access_count + 1 WHERE id = $1`, delegationID)
-
-	return scope, delegationID, nil
-}
-
-func (s *DelegationService) queryDelegations(ctx context.Context, query string, args ...interface{}) ([]model.Delegation, error) {
-	rows, err := s.db.Query(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var delegations []model.Delegation
-	for rows.Next() {
-		var d model.Delegation
-		if err := rows.Scan(&d.ID, &d.ShareID, &d.FromBusinessID, &d.ToBusinessID, &d.Scope, &d.ExpiresAt, &d.MaxAccesses, &d.AccessCount, &d.Active, &d.Note, &d.CreatedAt); err != nil {
-			return nil, err
-		}
-		delegations = append(delegations, d)
-	}
-	if delegations == nil {
-		delegations = []model.Delegation{}
-	}
-	return delegations, nil
 }
