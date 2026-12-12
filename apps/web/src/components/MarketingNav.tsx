@@ -3,52 +3,71 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useAuth } from "@/lib/auth";
+import type { Landing } from "@/lib/landing";
+import { home, LANGUAGE, LOCALES, type Locale } from "@/lib/locales";
+import LanguageMenu from "./LanguageMenu";
 import { Mark } from "./Logo";
 
-const LINKS = [
-  { href: "/#film", label: "How it works" },
-  { href: "/#people", label: "People" },
-  { href: "/#retailers", label: "Retailers" },
-  { href: "/#carriers", label: "Carriers" },
-  { href: "/pricing", label: "Pricing" },
-  { href: "/how-it-works", label: "Docs" },
-];
+type Props = {
+  t: Landing["nav"];
+  /** Set on the landing page, which exists in every language: the bar then holds the language menu. */
+  locale?: Locale;
+};
 
-export default function MarketingNav() {
+export default function MarketingNav({ t, locale }: Props) {
+  const top = home(locale ?? "en");
+  const english = top === "/";
+  // Where the links no longer fit on one line, the menu button takes over. English is the shortest.
+  const wide = english
+    ? { links: "lg:flex", menu: "lg:hidden" }
+    : { links: "xl:flex", menu: "xl:hidden" };
+  const links = [
+    { href: `${top}#film`, label: t.how },
+    { href: `${top}#people`, label: t.people },
+    { href: `${top}#retailers`, label: t.retailers },
+    { href: `${top}#carriers`, label: t.carriers },
+    { href: english ? "/pricing" : `${top}#pricing`, label: t.pricing },
+    { href: "/how-it-works", label: english ? t.docs : `${t.docs} (EN)`, lang: "en" },
+  ];
   const [open, setOpen] = useState(false);
   const { user, loading } = useAuth();
   // Until the session is known, show neither link, so a signed-in visitor
   // never sees "Sign in" flash by.
-  const account = loading ? null : user ? { href: "/dashboard", label: "Dashboard" } : { href: "/login", label: "Sign in" };
+  const account = loading ? null : user ? { href: "/dashboard", label: t.dashboard } : { href: "/login", label: t.signIn };
   return (
-    <nav aria-label="Main" className="glass sticky top-2 z-40 rounded-2xl px-3 py-2">
-      <div className="flex items-center gap-x-6 gap-y-2">
-        <Link href="/" className="flex items-center gap-2.5 text-[17px] font-extrabold tracking-tight">
+    <nav aria-label={t.main} className="glass sticky top-2 z-40 rounded-2xl px-3 py-2">
+      <div className="flex items-center gap-x-2 gap-y-2 sm:gap-x-6">
+        <Link href={top} className="flex items-center gap-2.5 text-[17px] font-extrabold tracking-tight">
           <Mark />
           AddrPass
         </Link>
-        <div className="hidden flex-1 items-center gap-x-5 text-[14.5px] font-semibold text-ink-2 lg:flex">
-          {LINKS.map((l) => (
-            <Link key={l.href} href={l.href} className="rounded-md py-2 hover:text-deep">
+        <div className={`hidden flex-1 items-center gap-x-5 text-[14.5px] font-semibold text-ink-2 ${wide.links}`}>
+          {links.map((l) => (
+            <Link key={l.href} href={l.href} hrefLang={l.lang} className="rounded-md py-2 hover:text-deep">
               {l.label}
             </Link>
           ))}
         </div>
-        <span className="flex-1 lg:hidden" />
+        <span className={`flex-1 ${wide.menu}`} />
+        {locale && (
+          <div className="hidden sm:block">
+            <LanguageMenu locale={locale} label={t.language} />
+          </div>
+        )}
         {account && (
           <Link href={account.href} className="hidden px-2 py-2.5 text-[14.5px] font-semibold text-ink-2 hover:text-deep sm:block">
             {account.label}
           </Link>
         )}
         <Link href={user ? "/dashboard" : "/register"} className="btn !min-h-11 whitespace-nowrap !rounded-lg !text-sm">
-          Create a pass
+          {t.start}
         </Link>
         <button
           type="button"
-          className="flex h-11 w-11 items-center justify-center rounded-lg lg:hidden"
+          className={`flex h-11 w-11 items-center justify-center rounded-lg ${wide.menu}`}
           aria-expanded={open}
           aria-controls="mk-menu"
-          aria-label={open ? "Close menu" : "Open menu"}
+          aria-label={open ? t.close : t.open}
           onClick={() => setOpen(!open)}
         >
           <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
@@ -57,12 +76,21 @@ export default function MarketingNav() {
         </button>
       </div>
       {open && (
-        <div id="mk-menu" className="mt-2 flex flex-col border-t border-white/70 pt-2 text-[15px] font-semibold lg:hidden">
-          {[...LINKS, ...(account ? [account] : [])].map((l) => (
+        <div id="mk-menu" className={`mt-2 flex flex-col border-t border-white/70 pt-2 text-[15px] font-semibold ${wide.menu}`}>
+          {[...links, ...(account ? [account] : [])].map((l) => (
             <Link key={l.href} href={l.href} className="rounded-lg px-2 py-3" onClick={() => setOpen(false)}>
               {l.label}
             </Link>
           ))}
+          {locale && (
+            <div role="group" aria-label={t.language} className="flex flex-wrap border-t border-white/70 pt-2 sm:hidden">
+              {LOCALES.map((l) => (
+                <a key={l} href={home(l)} lang={l} hrefLang={l} aria-current={l === locale ? "true" : undefined} className={`rounded-lg px-2 py-3 ${l === locale ? "text-deep" : "text-ink-2"}`}>
+                  {LANGUAGE[l]}
+                </a>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </nav>

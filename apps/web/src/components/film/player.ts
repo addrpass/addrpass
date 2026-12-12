@@ -3,6 +3,8 @@
  * A film supplies its stage and one function that draws the frame at time t.
  * Every frame is a pure function of time, so playing and seeking share one path.
  */
+import type { PlayerCopy } from "./copy";
+
 export type Caption = [start: number, text: string];
 
 export type Track = {
@@ -66,15 +68,15 @@ function sound(src: string) {
 /** A moment of silence. Some browsers start a sound only inside the tap itself; playing this keeps the way open. */
 const SILENCE = "data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
 
-const chrome = (stage: string) => `
-<div class="tabs" data-f="tabs" role="group" aria-label="Video"></div>
+const chrome = (stage: string, say: PlayerCopy) => `
+<div class="tabs" data-f="tabs" role="group" aria-label="${say.video}"></div>
 <div class="frame" data-f="frame"><div data-f="stage">
 ${stage}
 <div class="abs" data-f="sub" aria-live="off"><span data-f="subt"></span></div>
-</div><button type="button" class="big" data-f="big" aria-label="Play"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 16 16" fill="#fff"><path d="M5 3l8 5-8 5z"></path></svg></button></div>
-<div class="bar"><button type="button" data-f="play" aria-label="Play">Play</button><input type="range" data-f="scrub" min="0" max="0" step="0.01" value="0" aria-label="Position"><output data-f="time">0:00 / 0:00</output></div>
+</div><button type="button" class="big" data-f="big" aria-label="${say.play}"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 16 16" fill="#fff"><path d="M5 3l8 5-8 5z"></path></svg></button></div>
+<div class="bar"><button type="button" data-f="play" aria-label="${say.play}">${say.play}</button><input type="range" data-f="scrub" min="0" max="0" step="0.01" value="0" aria-label="${say.position}"><output data-f="time">0:00 / 0:00</output></div>
 <p class="note" data-f="note"></p>
-<details data-f="tr"><summary>Transcript</summary><ol class="script" data-f="script"></ol></details>
+<details data-f="tr"><summary>${say.transcript}</summary><ol class="script" data-f="script"></ol></details>
 <audio data-f="audio"></audio>
 `;
 
@@ -84,10 +86,10 @@ export function fmt(s: number) {
   return Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
 }
 
-export function mountPlayer(root: HTMLElement, film: Film, opts: FilmOptions = {}): FilmHandle {
+export function mountPlayer(root: HTMLElement, film: Film, say: PlayerCopy, opts: FilmOptions = {}): FilmHandle {
   const uid = "-f" + ++count;
   let dead = false;
-  root.innerHTML = chrome(film.markup);
+  root.innerHTML = chrome(film.markup, say);
 
   const find = (name: string) => root.querySelector<HTMLElement>(`[data-f="${name}"]`)!;
   const stage = film.build(find, uid);
@@ -128,7 +130,7 @@ export function mountPlayer(root: HTMLElement, film: Film, opts: FilmOptions = {
     lines().forEach((b, i) => b.classList.toggle("on", i === cur));
   }
 
-  function label(text: "Play" | "Pause" | "Loading…") {
+  function label(text: string) {
     find("play").textContent = text;
     find("play").setAttribute("aria-label", text);
   }
@@ -181,7 +183,7 @@ export function mountPlayer(root: HTMLElement, film: Film, opts: FilmOptions = {
     voiced = false;
     t0 = pos;
     clock0 = performance.now();
-    label("Pause");
+    label(say.pause);
     if (attached) {
       cue(pos);
       audio.play().then(
@@ -207,13 +209,13 @@ export function mountPlayer(root: HTMLElement, film: Film, opts: FilmOptions = {
     }
     // First play of this track: picture and voice start together, when the narration has arrived.
     waiting = true;
-    label("Loading…");
+    label(say.loading);
     audio.src = SILENCE;
     audio.play().catch(() => {});
     fetchSound(tr).then((there) => {
       if (dead || track !== tr || !waiting) return;
       waiting = false;
-      if (!there) note("The sound did not load. The film plays with captions.");
+      if (!there) note(say.failed);
       begin();
     });
   }
@@ -225,7 +227,7 @@ export function mountPlayer(root: HTMLElement, film: Film, opts: FilmOptions = {
     voiced = false;
     audio.pause();
     find("big").hidden = false;
-    label("Play");
+    label(say.play);
   }
 
   function seek(t: number) {
@@ -247,7 +249,7 @@ export function mountPlayer(root: HTMLElement, film: Film, opts: FilmOptions = {
     lines().forEach((b) => b.addEventListener("click", () => seek(Math.max(0, Number(b.dataset.t)))));
     attached = "";
     audio.removeAttribute("src");
-    note(next.audio ? "" : "This film has captions and no sound.");
+    note(next.audio ? "" : say.silent);
     stage.enter?.(next);
     seek(0);
     frame(stage.still(next));

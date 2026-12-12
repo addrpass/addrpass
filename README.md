@@ -111,6 +111,14 @@ docker/
   docker-compose.yml
 ```
 
+### Languages
+
+The landing page exists in English (`/`), Dutch, German, French and Spanish (`/nl/`, `/de/`, `/fr/`, `/es/`). The rest of the site is in English.
+
+- Page text: `apps/web/src/lib/landing/<language>.ts`
+- Film text, spoken and on screen: `apps/web/src/components/film/copy/<language>.json`
+- Film timings and sound: built from that text by `apps/web/scripts/film.py`, which explains its steps. A film without a recording plays with captions only.
+
 ## API Reference
 
 31 endpoints covering auth, addresses, shares, resolution, QR codes, businesses, API keys, OAuth2, webhooks, delegations, and shipping labels.

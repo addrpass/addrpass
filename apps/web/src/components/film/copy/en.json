@@ -1,0 +1,325 @@
+{
+ "player": {
+  "play": "Play",
+  "pause": "Pause",
+  "loading": "Loading…",
+  "position": "Position",
+  "video": "Video",
+  "transcript": "Transcript",
+  "failed": "The sound did not load. The film plays with captions.",
+  "silent": "This film has captions and no sound."
+ },
+ "flow": {
+  "name": "Film",
+  "scenes": [
+   {
+    "lab": "The problem",
+    "hl": "One order. Four copies of your address.",
+    "vo": "Every online order copies your home address. To the shop. To the warehouse. To the label on the box. To the driver's phone."
+   },
+   {
+    "lab": "Step 1 · Share",
+    "hl": "Share a token. Not an address.",
+    "vo": "AddrPass changes one thing. You share a token, not an address. The address stays encrypted in your vault.",
+    "step": "Add your address once. AddrPass encrypts it before it is stored. Then create a pass. Choose what it reveals, how long it lasts, and how many times it can be read. Share it as a link or a QR code.",
+    "facts": [
+     "Encrypted, one key per account",
+     "Scope: full, delivery, zone, verify",
+     "Expiry, access limit and PIN"
+    ]
+   },
+   {
+    "lab": "Step 2 · Retailer",
+    "hl": "The retailer stores a token.",
+    "vo": "The retailer receives the token and stores nothing else. No address in its database. Nothing to leak.",
+    "step": "At checkout, the customer approves a request. The retailer receives a token and keeps it with the order. It holds no street, no postcode and no phone number. A breach of its database exposes no addresses.",
+    "facts": [
+     "Two API calls: request, resolve",
+     "No address fields in the order",
+     "Smaller breach exposure"
+    ]
+   },
+   {
+    "lab": "Step 3 · Label",
+    "hl": "The label carries a code.",
+    "vo": "The carrier receives only a delivery zone. The label carries a code. No name. No street.",
+    "step": "The retailer passes the token to its carrier. The carrier can read one thing: the delivery zone, enough to sort and route. The label shows a code and the zone. Anyone who sees the parcel sees no name and no street.",
+    "facts": [
+     "Zone scope: city and postcode",
+     "Short label: code and zone",
+     "Each handover is revocable"
+    ]
+   },
+   {
+    "lab": "Step 4 · Delivery",
+    "hl": "The courier scans. For this delivery only.",
+    "vo": "The courier scans the code in the delivery app. The address appears for this delivery only, inside the delivery window. Every scan is recorded.",
+    "step": "On the route, the courier scans the label in the delivery app. The full address appears for that courier, for that parcel, inside the delivery window. Each scan is logged with its time. The record protects the customer and the courier in a dispute.",
+    "facts": [
+     "Shown in the delivery window only",
+     "Scan log: who, when, which parcel",
+     "Evidence for both sides"
+    ]
+   },
+   {
+    "lab": "Step 5 · Expiry",
+    "hl": "Delivered. The token expires.",
+    "vo": "After delivery, the token expires. The address is gone from every system. You can also revoke it yourself, at any time.",
+    "step": "When the parcel is delivered, the token expires. The retailer, the carrier and the courier can no longer read the address. The owner sees every access in one log, and can revoke any pass early.",
+    "facts": [
+     "Automatic expiry on delivery",
+     "Revocation in one action",
+     "One log across every party"
+    ]
+   },
+   {
+    "lab": "",
+    "hl": "",
+    "vo": "People keep their privacy. Retailers hold no address to protect. Carriers print clean labels and keep a record of every delivery. AddrPass. One address. Many passes."
+   }
+  ],
+  "ui": {
+   "you": "You",
+   "retailer": "Retailer",
+   "carrier": "Carrier",
+   "courier": "Courier",
+   "shop": "SHOP",
+   "copies": "Copies of your address",
+   "copied": [
+    "Shop database",
+    "Shop + warehouse",
+    "Shop + warehouse + label",
+    "Shop + warehouse + label + driver"
+   ],
+   "pass": "Pass",
+   "active": "Active",
+   "scope": "Scope: delivery · Expires on delivery",
+   "encrypted": "Address: encrypted in your vault",
+   "database": "Retailer database · order 4471",
+   "fields": "street · postcode · phone",
+   "notStored": "Not stored.",
+   "label": "Parcel label",
+   "noName": "No name. No street.",
+   "app": "Delivery app · courier 0417",
+   "scanning": "Scanning…",
+   "point": "Point the camera at the label",
+   "recorded": "Delivery window 09:00–13:00 · scan recorded",
+   "log": "Your access log",
+   "entries": [
+    [
+     "Retailer · token received",
+     "11 Dec 16:02"
+    ],
+    [
+     "Carrier · zone read",
+     "12 Dec 06:10"
+    ],
+    [
+     "Courier 0417 · address read",
+     "12 Dec 10:42"
+    ],
+    [
+     "Pass expired",
+     "12 Dec 10:47"
+    ]
+   ],
+   "zoneChip": "ZONE 1016",
+   "expired": "EXPIRED",
+   "badges": [
+    "Stores: <b>token only</b>",
+    "Sees: <b>zone only</b>",
+    "Sees address: <b>this delivery</b>"
+   ],
+   "nothing": "Nothing readable",
+   "end": "One address. Many passes.",
+   "columns": [
+    [
+     "People",
+     "Share a token, not an address.",
+     "See every access.",
+     "Revoke at any time."
+    ],
+    [
+     "Retailers",
+     "No address in the database.",
+     "Nothing to leak.",
+     "Two API calls."
+    ],
+    [
+     "Carriers",
+     "Short labels: code and zone.",
+     "Address shown at the door only.",
+     "A scan record for every delivery."
+    ]
+   ]
+  }
+ },
+ "chain": {
+  "name": "The delivery chain",
+  "scenes": [
+   {
+    "lab": "The chain",
+    "hl": "One parcel. Many hands.",
+    "vo": "A parcel passes through many hands. The retailer. The carrier. A partner for the last mile. With AddrPass, each holds a pass. Not your address."
+   },
+   {
+    "lab": "Step 1 · Checkout",
+    "hl": "The retailer keeps a token.",
+    "vo": "At checkout, you approve the retailer's request. The retailer keeps a token with the order.",
+    "words": {
+     "approve": "approve",
+     "token": "token"
+    }
+   },
+   {
+    "lab": "Step 2 · Hand-over",
+    "hl": "The retailer passes on less than it holds.",
+    "vo": "To ship, the retailer passes the delivery on with one request. The carrier reads the zone. It sees the full address only when a courier scans.",
+    "words": {
+     "passes": "passes the delivery",
+     "zone": "zone",
+     "courierScans": "courier scans"
+    }
+   },
+   {
+    "lab": "Step 3 · Last mile",
+    "hl": "The last mile can be passed on again.",
+    "vo": "For the last mile, the carrier can pass it on again, to a partner. Nobody passes on more than they hold.",
+    "words": {
+     "passAgain": "pass it on",
+     "partner": "partner"
+    }
+   },
+   {
+    "lab": "Step 4 · Delivery",
+    "hl": "Employed or contracted. Every scan is recorded.",
+    "vo": "Whoever delivers prints a label with a code, and sets a delivery window. The courier, employed or contracted, scans it in the delivery app. Every scan is recorded with the courier's ID.",
+    "words": {
+     "label": "label",
+     "window": "delivery window",
+     "scans": "scans",
+     "recorded": "recorded"
+    }
+   },
+   {
+    "lab": "Step 5 · Your view",
+    "hl": "You see the whole chain.",
+    "vo": "You see the whole chain under your pass. Who holds access, and who passed it on. Cut one link. Or revoke the pass, and everyone loses access at once.",
+    "words": {
+     "chain": "whole chain",
+     "revoke": "revoke"
+    }
+   },
+   {
+    "lab": "Step 6 · Delivered",
+    "hl": "Delivered. Every link goes dark.",
+    "vo": "On delivery, the pass expires. Nobody in the chain can read the address.",
+    "words": {
+     "expires": "expires"
+    }
+   },
+   {
+    "lab": "",
+    "hl": "",
+    "vo": "Retailers ship without storing addresses. Carriers route by zone. You see every hand-off. AddrPass. One pass. Every hand accounted for."
+   }
+  ],
+  "ui": {
+   "names": [
+    "You",
+    "Retailer",
+    "Carrier",
+    "Partner",
+    "Courier"
+   ],
+   "shop": "SHOP",
+   "hands": "Hands on this parcel",
+   "holders": [
+    "Retailer",
+    "Retailer + carrier",
+    "Retailer + carrier + partner"
+   ],
+   "each": "Each holds a pass.",
+   "eachNot": "Each holds a pass, not your address.",
+   "request": "Checkout request",
+   "waiting": "Waiting for you",
+   "approved": "Approved",
+   "asked": "Delivery address, for this order",
+   "holds": "The order holds a token.",
+   "handover": "Hand-over · one request",
+   "toCarrier": "to: carrier",
+   "readsZone": "reads: zone",
+   "onScan": "on a courier scan: full address",
+   "again": "Hand-over · again",
+   "toPartner": "to: partner",
+   "readsBoth": "reads: zone · on a scan: full address",
+   "never": "Never more than the carrier holds.",
+   "label": "Parcel label",
+   "zone": "Zone NL-AMS-101",
+   "noName": "No name. No street.",
+   "app": "Delivery app · courier 0417",
+   "scanning": "Scanning…",
+   "point": "Point the camera at the label",
+   "window": "Delivery window 09:00–13:00",
+   "recorded": "Scan recorded · courier 0417 · 10:42",
+   "holding": "Businesses holding access",
+   "revokePass": "Revoke pass",
+   "revoke": "Revoke",
+   "byRetailer": "Zone · passed on by Retailer",
+   "byCarrier": "Zone · passed on by Carrier",
+   "log": "Your access log",
+   "entries": [
+    [
+     "Carrier · zone read",
+     "12 Dec 06:10"
+    ],
+    [
+     "Partner · zone read",
+     "12 Dec 08:30"
+    ],
+    [
+     "Courier 0417 · scan",
+     "12 Dec 10:42"
+    ],
+    [
+     "Delivered · pass expired",
+     "12 Dec 10:47"
+    ]
+   ],
+   "scopes": [
+    "delivery",
+    "zone"
+   ],
+   "zoneChip": "ZONE ONLY",
+   "expired": "EXPIRED",
+   "badges": [
+    "Stores: <b>token only</b>",
+    "Sees: <b>zone only</b>",
+    "Sees: <b>zone only</b>",
+    "Sees address: <b>on a scan</b>"
+   ],
+   "nothing": "Nothing readable",
+   "end": "One pass. Every hand accounted for.",
+   "columns": [
+    [
+     "Retailers",
+     "A token with the order.",
+     "Pass on only the zone.",
+     "One request per hand-over."
+    ],
+    [
+     "Carriers",
+     "Route by zone.",
+     "Pass the last mile on.",
+     "Every scan on record."
+    ],
+    [
+     "People",
+     "See the whole chain.",
+     "Revoke a link, or the pass.",
+     "Expiry on delivery."
+    ]
+   ]
+  }
+ }
+}

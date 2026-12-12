@@ -1,0 +1,325 @@
+{
+ "player": {
+  "play": "Afspelen",
+  "pause": "Pauze",
+  "loading": "Laden…",
+  "position": "Positie",
+  "video": "Video",
+  "transcript": "Transcript",
+  "failed": "Het geluid is niet geladen. De film speelt met ondertiteling.",
+  "silent": "Deze film heeft ondertiteling en geen geluid."
+ },
+ "flow": {
+  "name": "Film",
+  "scenes": [
+   {
+    "lab": "Het probleem",
+    "hl": "Eén bestelling. Vier kopieën van uw adres.",
+    "vo": "Elke online bestelling kopieert uw huisadres. Naar de winkel. Naar het magazijn. Naar het etiket op de doos. Naar de telefoon van de bezorger."
+   },
+   {
+    "lab": "Stap 1 · Delen",
+    "hl": "Deel een token. Geen adres.",
+    "vo": "AddrPass verandert één ding. U deelt een token, geen adres. Het adres blijft versleuteld in uw kluis.",
+    "step": "Voer uw adres één keer in. AddrPass versleutelt het voordat het wordt opgeslagen. Maak daarna een pas. Kies wat de pas toont, hoe lang hij geldig is en hoe vaak hij gelezen mag worden. Deel hem als link of als QR-code.",
+    "facts": [
+     "Versleuteld, één sleutel per account",
+     "Bereik: volledig, bezorging, zone, land",
+     "Vervaldatum, leeslimiet en pincode"
+    ]
+   },
+   {
+    "lab": "Stap 2 · Winkel",
+    "hl": "De winkel bewaart een token.",
+    "vo": "De winkel ontvangt het token en bewaart verder niets. Geen adres in de database. Niets om te lekken.",
+    "step": "Bij het afrekenen keurt de klant een verzoek goed. De winkel ontvangt een token en bewaart het bij de bestelling. De winkel heeft geen straat, geen postcode en geen telefoonnummer. Een lek in de database legt geen adressen bloot.",
+    "facts": [
+     "Twee API-aanroepen: vragen, lezen",
+     "Geen adresvelden in de bestelling",
+     "Minder schade bij een datalek"
+    ]
+   },
+   {
+    "lab": "Stap 3 · Etiket",
+    "hl": "Op het etiket staat een code.",
+    "vo": "De vervoerder krijgt alleen een bezorgzone. Op het etiket staat een code. Geen naam. Geen straat.",
+    "step": "De winkel geeft het token door aan de vervoerder. De vervoerder kan één ding lezen: de bezorgzone, genoeg om te sorteren en te routeren. Op het etiket staan een code en de zone. Wie het pakket ziet, ziet geen naam en geen straat.",
+    "facts": [
+     "Bereik zone: plaats en postcode",
+     "Kort etiket: code en zone",
+     "Elke overdracht is in te trekken"
+    ]
+   },
+   {
+    "lab": "Stap 4 · Bezorging",
+    "hl": "De bezorger scant. Alleen voor deze bezorging.",
+    "vo": "De bezorger scant de code in de bezorgapp. Het adres verschijnt alleen voor deze bezorging, binnen het bezorgvenster. Elke scan wordt vastgelegd.",
+    "step": "Onderweg scant de bezorger het etiket in de bezorgapp. Het volledige adres verschijnt voor die bezorger, voor dat pakket, binnen het bezorgvenster. Elke scan wordt vastgelegd met het tijdstip. Dat beschermt de klant en de bezorger bij een geschil.",
+    "facts": [
+     "Alleen zichtbaar in het bezorgvenster",
+     "Scanlog: wie, wanneer, welk pakket",
+     "Bewijs voor beide partijen"
+    ]
+   },
+   {
+    "lab": "Stap 5 · Verloop",
+    "hl": "Bezorgd. Het token verloopt.",
+    "vo": "Na de bezorging verloopt het token. Het adres is uit elk systeem verdwenen. U kunt het ook zelf intrekken, op elk moment.",
+    "step": "Als het pakket is bezorgd, verloopt het token. De winkel, de vervoerder en de bezorger kunnen het adres niet meer lezen. De eigenaar ziet elke inzage in één logboek, en kan elke pas eerder intrekken.",
+    "facts": [
+     "Verloopt vanzelf na bezorging",
+     "Intrekken in één handeling",
+     "Eén logboek voor alle partijen"
+    ]
+   },
+   {
+    "lab": "",
+    "hl": "",
+    "vo": "Mensen houden hun privacy. Winkels hebben geen adres om te beveiligen. Vervoerders printen schone etiketten en leggen elke bezorging vast. AddrPass. Eén adres. Ieder een eigen pas."
+   }
+  ],
+  "ui": {
+   "you": "U",
+   "retailer": "Winkel",
+   "carrier": "Vervoerder",
+   "courier": "Bezorger",
+   "shop": "WINKEL",
+   "copies": "Kopieën van uw adres",
+   "copied": [
+    "Database winkel",
+    "Winkel + magazijn",
+    "Winkel + magazijn + etiket",
+    "Winkel + magazijn + etiket + bezorger"
+   ],
+   "pass": "Pas",
+   "active": "Actief",
+   "scope": "Bereik: bezorging · Verloopt na bezorging",
+   "encrypted": "Adres: versleuteld in uw kluis",
+   "database": "Database winkel · bestelling 4471",
+   "fields": "straat · postcode · telefoon",
+   "notStored": "Niet opgeslagen.",
+   "label": "Pakketetiket",
+   "noName": "Geen naam. Geen straat.",
+   "app": "Bezorgapp · bezorger 0417",
+   "scanning": "Scannen…",
+   "point": "Richt de camera op het etiket",
+   "recorded": "Bezorgvenster 09:00–13:00 · scan vastgelegd",
+   "log": "Uw logboek",
+   "entries": [
+    [
+     "Winkel · token ontvangen",
+     "11 dec 16:02"
+    ],
+    [
+     "Vervoerder · zone gelezen",
+     "12 dec 06:10"
+    ],
+    [
+     "Bezorger 0417 · adres gelezen",
+     "12 dec 10:42"
+    ],
+    [
+     "Pas verlopen",
+     "12 dec 10:47"
+    ]
+   ],
+   "zoneChip": "ZONE 1016",
+   "expired": "VERLOPEN",
+   "badges": [
+    "Bewaart: <b>alleen token</b>",
+    "Ziet: <b>alleen zone</b>",
+    "Ziet adres: <b>deze bezorging</b>"
+   ],
+   "nothing": "Niets leesbaar",
+   "end": "Eén adres. Ieder een eigen pas.",
+   "columns": [
+    [
+     "Particulieren",
+     "Deel een token, geen adres.",
+     "Zie elke inzage.",
+     "Trek op elk moment in."
+    ],
+    [
+     "Winkels",
+     "Geen adres in de database.",
+     "Niets om te lekken.",
+     "Twee API-aanroepen."
+    ],
+    [
+     "Vervoerders",
+     "Korte etiketten: code en zone.",
+     "Adres alleen zichtbaar aan de deur.",
+     "Een scan van elke bezorging."
+    ]
+   ]
+  }
+ },
+ "chain": {
+  "name": "De bezorgketen",
+  "scenes": [
+   {
+    "lab": "De keten",
+    "hl": "Eén pakket. Vele handen.",
+    "vo": "Een pakket gaat door vele handen. De winkel. De vervoerder. Een partner voor de laatste kilometer. Met AddrPass heeft ieder een pas. Niet uw adres."
+   },
+   {
+    "lab": "Stap 1 · Afrekenen",
+    "hl": "De winkel bewaart een token.",
+    "vo": "Bij het afrekenen keurt u het verzoek van de winkel goed. De winkel bewaart een token bij de bestelling.",
+    "words": {
+     "approve": "keurt",
+     "token": "token"
+    }
+   },
+   {
+    "lab": "Stap 2 · Overdracht",
+    "hl": "De winkel geeft minder door dan hij heeft.",
+    "vo": "Voor de verzending geeft de winkel de bezorging door met één verzoek. De vervoerder leest de zone. Het volledige adres ziet hij pas als een bezorger scant.",
+    "words": {
+     "passes": "geeft de winkel",
+     "zone": "zone",
+     "courierScans": "bezorger scant"
+    }
+   },
+   {
+    "lab": "Stap 3 · Laatste kilometer",
+    "hl": "Ook de laatste kilometer is door te geven.",
+    "vo": "Voor de laatste kilometer kan de vervoerder de bezorging weer doorgeven, aan een partner. Niemand geeft meer door dan hij heeft.",
+    "words": {
+     "passAgain": "weer doorgeven",
+     "partner": "partner"
+    }
+   },
+   {
+    "lab": "Stap 4 · Bezorging",
+    "hl": "In dienst of ingehuurd. Elke scan is vastgelegd.",
+    "vo": "Wie bezorgt, print een etiket met een code en stelt een bezorgvenster in. De bezorger, in dienst of ingehuurd, scant het in de bezorgapp. Elke scan wordt vastgelegd met het nummer van de bezorger.",
+    "words": {
+     "label": "etiket",
+     "window": "bezorgvenster",
+     "scans": "scant",
+     "recorded": "vastgelegd"
+    }
+   },
+   {
+    "lab": "Stap 5 · Uw overzicht",
+    "hl": "U ziet de hele keten.",
+    "vo": "Onder uw pas ziet u de hele keten. Wie toegang heeft, en wie die heeft doorgegeven. Verbreek één schakel. Of trek de pas in, en iedereen verliest meteen de toegang.",
+    "words": {
+     "chain": "hele keten",
+     "revoke": "trek de pas in"
+    }
+   },
+   {
+    "lab": "Stap 6 · Bezorgd",
+    "hl": "Bezorgd. Elke schakel gaat uit.",
+    "vo": "Bij de bezorging verloopt de pas. Niemand in de keten kan het adres nog lezen.",
+    "words": {
+     "expires": "verloopt"
+    }
+   },
+   {
+    "lab": "",
+    "hl": "",
+    "vo": "Winkels verzenden zonder adressen te bewaren. Vervoerders routeren op zone. U ziet elke overdracht. AddrPass. Eén pas. Elke hand in beeld."
+   }
+  ],
+  "ui": {
+   "names": [
+    "U",
+    "Winkel",
+    "Vervoerder",
+    "Partner",
+    "Bezorger"
+   ],
+   "shop": "WINKEL",
+   "hands": "Handen aan dit pakket",
+   "holders": [
+    "Winkel",
+    "Winkel + vervoerder",
+    "Winkel + vervoerder + partner"
+   ],
+   "each": "Ieder heeft een pas.",
+   "eachNot": "Ieder heeft een pas, niet uw adres.",
+   "request": "Verzoek",
+   "waiting": "Wacht op u",
+   "approved": "Goedgekeurd",
+   "asked": "Bezorgadres, voor deze bestelling",
+   "holds": "De bestelling bevat een token.",
+   "handover": "Overdracht · één verzoek",
+   "toCarrier": "aan: vervoerder",
+   "readsZone": "leest: zone",
+   "onScan": "bij een scan: volledig adres",
+   "again": "Overdracht · opnieuw",
+   "toPartner": "aan: partner",
+   "readsBoth": "leest: zone · bij een scan: adres",
+   "never": "Nooit meer dan de vervoerder heeft.",
+   "label": "Pakketetiket",
+   "zone": "Zone NL-AMS-101",
+   "noName": "Geen naam. Geen straat.",
+   "app": "Bezorgapp · bezorger 0417",
+   "scanning": "Scannen…",
+   "point": "Richt de camera op het etiket",
+   "window": "Bezorgvenster 09:00–13:00",
+   "recorded": "Scan vastgelegd · bezorger 0417 · 10:42",
+   "holding": "Wie heeft toegang",
+   "revokePass": "Pas intrekken",
+   "revoke": "Intrekken",
+   "byRetailer": "Zone · doorgegeven door Winkel",
+   "byCarrier": "Zone · doorgegeven door Vervoerder",
+   "log": "Uw logboek",
+   "entries": [
+    [
+     "Vervoerder · zone gelezen",
+     "12 dec 06:10"
+    ],
+    [
+     "Partner · zone gelezen",
+     "12 dec 08:30"
+    ],
+    [
+     "Bezorger 0417 · scan",
+     "12 dec 10:42"
+    ],
+    [
+     "Bezorgd · pas verlopen",
+     "12 dec 10:47"
+    ]
+   ],
+   "scopes": [
+    "adres",
+    "zone"
+   ],
+   "zoneChip": "ENKEL ZONE",
+   "expired": "VERLOPEN",
+   "badges": [
+    "Bewaart: <b>alleen token</b>",
+    "Ziet: <b>alleen zone</b>",
+    "Ziet: <b>alleen zone</b>",
+    "Ziet adres: <b>bij scan</b>"
+   ],
+   "nothing": "Niets leesbaar",
+   "end": "Eén pas. Elke hand in beeld.",
+   "columns": [
+    [
+     "Winkels",
+     "Een token bij de bestelling.",
+     "Geef alleen de zone door.",
+     "Eén verzoek per overdracht."
+    ],
+    [
+     "Vervoerders",
+     "Routeer op zone.",
+     "Geef de laatste kilometer door.",
+     "Elke scan vastgelegd."
+    ],
+    [
+     "Particulieren",
+     "Zie de hele keten.",
+     "Trek een schakel in, of de pas.",
+     "Verloopt na bezorging."
+    ]
+   ]
+  }
+ }
+}

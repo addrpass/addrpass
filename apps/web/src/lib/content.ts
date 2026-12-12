@@ -5,7 +5,6 @@ export type Step = {
   track: FilmTrack;
   name: string;
   line: string;
-  duration: string;
   body: string;
   parties: { party: string; holds: string; reads: string }[];
 };
@@ -16,7 +15,6 @@ export const STEPS: Step[] = [
     track: "s1",
     name: "Share",
     line: "The owner stores one address and issues a pass.",
-    duration: "0:16",
     body: "The owner adds an address once. It is encrypted before it is stored. The owner then creates a pass and sets what it reveals, how long it lasts and how many times it can be read. The pass is shared as a link or a QR code.",
     parties: [
       { party: "Owner", holds: "Address, encrypted", reads: "All fields" },
@@ -28,7 +26,6 @@ export const STEPS: Step[] = [
     track: "s2",
     name: "Retailer",
     line: "The retailer keeps a token with the order.",
-    duration: "0:15",
     body: "At checkout the customer approves a request. The retailer receives a token and keeps it with the order. It holds no street, no postcode and no phone number. A breach of its database exposes no addresses.",
     parties: [
       { party: "Retailer", holds: "Token with the order", reads: "Fields of the approved scope" },
@@ -40,7 +37,6 @@ export const STEPS: Step[] = [
     track: "s3",
     name: "Label",
     line: "The carrier reads a zone. The label carries a code.",
-    duration: "0:17",
     body: "The retailer passes the token to its carrier. The carrier can read the delivery zone, which is enough to sort and route. The label shows a code and the zone. It shows no name and no street.",
     parties: [
       { party: "Carrier", holds: "Token from the retailer", reads: "City, postcode, country" },
@@ -52,7 +48,6 @@ export const STEPS: Step[] = [
     track: "s4",
     name: "Delivery",
     line: "The courier scans. The address appears once.",
-    duration: "0:18",
     body: "On the route the courier scans the label in the delivery app. The full address appears for that courier, for that parcel, inside the delivery window. Each scan is logged with its time.",
     parties: [
       { party: "Courier", holds: "Scan in the delivery app", reads: "Full address, one parcel" },
@@ -64,7 +59,6 @@ export const STEPS: Step[] = [
     track: "s5",
     name: "Expiry",
     line: "After delivery the token expires.",
-    duration: "0:14",
     body: "When the parcel is delivered the token expires. The retailer, the carrier and the courier can no longer read the address. The owner sees every access in one log and can revoke any pass early.",
     parties: [
       { party: "Retailer, carrier, courier", holds: "Expired token", reads: "Nothing" },
@@ -72,9 +66,6 @@ export const STEPS: Step[] = [
     ],
   },
 ];
-
-/** The second film: how a delivery is passed along the chain. Its sound label follows the recording. */
-export const CHAIN_FILM = { duration: "1:21", sound: "Narrated" };
 
 /** The chain of one delivery: who receives it from whom, what each can read and what each can pass on. */
 export const CHAIN_PARTIES = [

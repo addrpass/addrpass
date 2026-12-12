@@ -1,23 +1,35 @@
 import Link from "next/link";
+import type { Landing } from "@/lib/landing";
+import { home, LANGUAGE, LOCALES, type Locale } from "@/lib/locales";
 import { Mark } from "./Logo";
 
-export default function Footer() {
+export default function Footer({ locale, t }: { locale: Locale; t: Landing }) {
+  const inEnglish = locale === "en" ? "" : " (EN)";
   return (
     <footer className="flex flex-wrap items-center justify-between gap-x-10 gap-y-4 rounded-[28px] border border-white/10 bg-[#100e1c] px-6 py-7 text-sm text-[#c9c4d8] sm:px-10">
-      <Link href="/" className="flex items-center gap-2.5 font-extrabold text-white">
+      <Link href={home(locale)} className="flex items-center gap-2.5 font-extrabold text-white">
         <Mark size={22} />
         AddrPass
       </Link>
-      <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-1 font-semibold">
-        <Link href="/how-it-works" className="py-2 hover:text-white">Docs</Link>
-        <Link href="/pricing" className="py-2 hover:text-white">Pricing</Link>
+      <nav aria-label={t.footer.aria} className="flex flex-wrap gap-x-6 gap-y-1 font-semibold">
+        <Link href="/how-it-works" hrefLang="en" className="py-2 hover:text-white">{t.nav.docs}{inEnglish}</Link>
+        <Link href={locale === "en" ? "/pricing" : "#pricing"} className="py-2 hover:text-white">{t.nav.pricing}</Link>
         <a href="https://github.com/addrpass/addrpass/blob/main/apps/api/openapi.yaml" className="py-2 hover:text-white">API</a>
         <a href="https://github.com/addrpass/addrpass" className="py-2 hover:text-white">GitHub</a>
-        <Link href="/privacy" className="py-2 hover:text-white">Privacy</Link>
+        <Link href="/privacy" hrefLang="en" className="py-2 hover:text-white">{t.footer.privacy}{inEnglish}</Link>
       </nav>
       <span>
-        An <a href="https://omelas.tech" className="font-semibold text-white hover:underline">Omelas</a> product. AGPL-3.0.
+        {t.footer.credit[0]}
+        <a href="https://omelas.tech" className="font-semibold text-white hover:underline">Omelas</a>
+        {t.footer.credit[1]}
       </span>
+      <nav aria-label={t.nav.language} className="flex w-full flex-wrap gap-x-6 gap-y-1 border-t border-white/10 pt-3 font-semibold">
+        {LOCALES.map((l) => (
+          <a key={l} href={home(l)} lang={l} hrefLang={l} aria-current={l === locale ? "true" : undefined} className={`py-2 hover:text-white ${l === locale ? "text-white" : ""}`}>
+            {LANGUAGE[l]}
+          </a>
+        ))}
+      </nav>
     </footer>
   );
 }

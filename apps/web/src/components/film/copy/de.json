@@ -1,0 +1,325 @@
+{
+ "player": {
+  "play": "Abspielen",
+  "pause": "Pause",
+  "loading": "Lädt…",
+  "position": "Position",
+  "video": "Video",
+  "transcript": "Transkript",
+  "failed": "Der Ton wurde nicht geladen. Der Film läuft mit Untertiteln.",
+  "silent": "Dieser Film hat Untertitel und keinen Ton."
+ },
+ "flow": {
+  "name": "Film",
+  "scenes": [
+   {
+    "lab": "Das Problem",
+    "hl": "Eine Bestellung. Vier Kopien Ihrer Adresse.",
+    "vo": "Jede Online-Bestellung kopiert Ihre Wohnadresse. In den Shop. Ins Lager. Auf das Etikett am Paket. Auf das Handy des Zustellers."
+   },
+   {
+    "lab": "Schritt 1 · Teilen",
+    "hl": "Teilen Sie ein Token. Keine Adresse.",
+    "vo": "AddrPass ändert eine Sache. Sie teilen ein Token, keine Adresse. Die Adresse bleibt verschlüsselt in Ihrem Tresor.",
+    "step": "Geben Sie Ihre Adresse einmal ein. AddrPass verschlüsselt sie, bevor sie gespeichert wird. Erstellen Sie dann eine Freigabe. Legen Sie fest, was sie zeigt, wie lange sie gilt und wie oft sie gelesen werden kann. Teilen Sie sie als Link oder als QR-Code.",
+    "facts": [
+     "Verschlüsselt, ein Schlüssel pro Konto",
+     "Umfang: voll, Zustellung, Zone, Land",
+     "Ablauf, Zugriffslimit und PIN"
+    ]
+   },
+   {
+    "lab": "Schritt 2 · Händler",
+    "hl": "Der Händler speichert ein Token.",
+    "vo": "Der Händler erhält das Token und speichert sonst nichts. Keine Adresse in seiner Datenbank. Nichts, was abfließen kann.",
+    "step": "An der Kasse genehmigt der Kunde eine Anfrage. Der Händler erhält ein Token und speichert es zur Bestellung. Er hat keine Straße, keine Postleitzahl und keine Telefonnummer. Ein Leck in seiner Datenbank legt keine Adressen offen.",
+    "facts": [
+     "Zwei API-Aufrufe: anfragen, abrufen",
+     "Keine Adressfelder in der Bestellung",
+     "Weniger Schaden bei einem Datenleck"
+    ]
+   },
+   {
+    "lab": "Schritt 3 · Etikett",
+    "hl": "Das Etikett trägt einen Code.",
+    "vo": "Der Paketdienst erhält nur eine Zustellzone. Das Etikett trägt einen Code. Kein Name. Keine Straße.",
+    "step": "Der Händler gibt das Token an den Paketdienst weiter. Der Paketdienst kann eines lesen: die Zustellzone, genug zum Sortieren und für die Route. Das Etikett zeigt einen Code und die Zone. Wer das Paket sieht, sieht keinen Namen und keine Straße.",
+    "facts": [
+     "Umfang Zone: Ort und Postleitzahl",
+     "Kurzes Etikett: Code und Zone",
+     "Jede Übergabe ist widerrufbar"
+    ]
+   },
+   {
+    "lab": "Schritt 4 · Zustellung",
+    "hl": "Der Zusteller scannt. Nur für diese Zustellung.",
+    "vo": "Der Zusteller scannt den Code in der Zusteller-App. Die Adresse erscheint nur für diese Zustellung, innerhalb des Zustellfensters. Jeder Scan wird protokolliert.",
+    "step": "Unterwegs scannt der Zusteller das Etikett in der Zusteller-App. Die vollständige Adresse erscheint für diesen Zusteller, für dieses Paket, innerhalb des Zustellfensters. Jeder Scan wird mit Uhrzeit protokolliert. Das Protokoll schützt Kunden und Zusteller im Streitfall.",
+    "facts": [
+     "Nur im Zustellfenster sichtbar",
+     "Scanprotokoll: wer, wann, welches Paket",
+     "Ein Beleg für beide Seiten"
+    ]
+   },
+   {
+    "lab": "Schritt 5 · Ablauf",
+    "hl": "Zugestellt. Das Token läuft ab.",
+    "vo": "Nach der Zustellung läuft das Token ab. Die Adresse ist aus jedem System verschwunden. Sie können es auch selbst widerrufen, jederzeit.",
+    "step": "Ist das Paket zugestellt, läuft das Token ab. Händler, Paketdienst und Zusteller können die Adresse nicht mehr lesen. Der Inhaber sieht jeden Zugriff in einem Protokoll und kann jede Freigabe vorzeitig widerrufen.",
+    "facts": [
+     "Automatischer Ablauf bei Zustellung",
+     "Widerruf mit einem Klick",
+     "Ein Protokoll für alle Beteiligten"
+    ]
+   },
+   {
+    "lab": "",
+    "hl": "",
+    "vo": "Menschen behalten ihre Privatsphäre. Händler haben keine Adresse zu schützen. Paketdienste drucken saubere Etiketten und haben einen Nachweis für jede Zustellung. AddrPass. Eine Adresse. Viele Freigaben."
+   }
+  ],
+  "ui": {
+   "you": "Sie",
+   "retailer": "Händler",
+   "carrier": "Paketdienst",
+   "courier": "Zusteller",
+   "shop": "SHOP",
+   "copies": "Kopien Ihrer Adresse",
+   "copied": [
+    "Shop-Datenbank",
+    "Shop + Lager",
+    "Shop + Lager + Etikett",
+    "Shop + Lager + Etikett + Zusteller"
+   ],
+   "pass": "Freigabe",
+   "active": "Aktiv",
+   "scope": "Umfang: Zustellung · Endet bei Zustellung",
+   "encrypted": "Adresse: verschlüsselt in Ihrem Tresor",
+   "database": "Händlerdatenbank · Bestellung 4471",
+   "fields": "Straße · Postleitzahl · Telefon",
+   "notStored": "Nicht gespeichert.",
+   "label": "Paketetikett",
+   "noName": "Kein Name. Keine Straße.",
+   "app": "Zusteller-App · Zusteller 0417",
+   "scanning": "Scannt…",
+   "point": "Kamera auf das Etikett richten",
+   "recorded": "Zustellfenster 09:00–13:00 · Scan erfasst",
+   "log": "Ihr Zugriffsprotokoll",
+   "entries": [
+    [
+     "Händler · Token erhalten",
+     "11. Dez. 16:02"
+    ],
+    [
+     "Paketdienst · Zone gelesen",
+     "12. Dez. 06:10"
+    ],
+    [
+     "Zusteller 0417 · Adresse gelesen",
+     "12. Dez. 10:42"
+    ],
+    [
+     "Freigabe abgelaufen",
+     "12. Dez. 10:47"
+    ]
+   ],
+   "zoneChip": "ZONE 1016",
+   "expired": "ABGELAUFEN",
+   "badges": [
+    "Speichert: <b>nur Token</b>",
+    "Sieht: <b>nur Zone</b>",
+    "Sieht Adresse: <b>diese Zustellung</b>"
+   ],
+   "nothing": "Nichts lesbar",
+   "end": "Eine Adresse. Viele Freigaben.",
+   "columns": [
+    [
+     "Privatpersonen",
+     "Token teilen, nicht die Adresse.",
+     "Jeden Zugriff sehen.",
+     "Jederzeit widerrufen."
+    ],
+    [
+     "Händler",
+     "Keine Adresse in der Datenbank.",
+     "Nichts, was abfließen kann.",
+     "Zwei API-Aufrufe."
+    ],
+    [
+     "Paketdienste",
+     "Kurze Etiketten: Code und Zone.",
+     "Adresse nur an der Tür sichtbar.",
+     "Ein Scan-Nachweis je Zustellung."
+    ]
+   ]
+  }
+ },
+ "chain": {
+  "name": "Die Lieferkette",
+  "scenes": [
+   {
+    "lab": "Die Kette",
+    "hl": "Ein Paket. Viele Hände.",
+    "vo": "Ein Paket geht durch viele Hände. Der Händler. Der Paketdienst. Ein Partner für die letzte Meile. Mit AddrPass hat jeder eine Freigabe. Nicht Ihre Adresse."
+   },
+   {
+    "lab": "Schritt 1 · Kasse",
+    "hl": "Der Händler speichert ein Token.",
+    "vo": "An der Kasse genehmigen Sie die Anfrage des Händlers. Der Händler speichert ein Token zur Bestellung.",
+    "words": {
+     "approve": "genehmigen",
+     "token": "Token"
+    }
+   },
+   {
+    "lab": "Schritt 2 · Übergabe",
+    "hl": "Der Händler gibt weniger weiter, als er hat.",
+    "vo": "Für den Versand gibt der Händler die Zustellung mit einer Anfrage weiter. Der Paketdienst liest die Zone. Die vollständige Adresse sieht er erst, wenn ein Zusteller scannt.",
+    "words": {
+     "passes": "gibt der Händler",
+     "zone": "Zone",
+     "courierScans": "Zusteller scannt"
+    }
+   },
+   {
+    "lab": "Schritt 3 · Letzte Meile",
+    "hl": "Auch die letzte Meile lässt sich weitergeben.",
+    "vo": "Für die letzte Meile kann der Paketdienst sie erneut weitergeben, an einen Partner. Niemand gibt mehr weiter, als er hat.",
+    "words": {
+     "passAgain": "erneut weitergeben",
+     "partner": "Partner"
+    }
+   },
+   {
+    "lab": "Schritt 4 · Zustellung",
+    "hl": "Angestellt oder beauftragt. Jeder Scan wird erfasst.",
+    "vo": "Wer zustellt, druckt ein Etikett mit einem Code und legt ein Zustellfenster fest. Der Zusteller, angestellt oder beauftragt, scannt es in der Zusteller-App. Jeder Scan wird mit der Nummer des Zustellers protokolliert.",
+    "words": {
+     "label": "Etikett",
+     "window": "Zustellfenster",
+     "scans": "scannt",
+     "recorded": "protokolliert"
+    }
+   },
+   {
+    "lab": "Schritt 5 · Ihr Überblick",
+    "hl": "Sie sehen die ganze Kette.",
+    "vo": "Unter Ihrer Freigabe sehen Sie die ganze Kette. Wer Zugriff hat, und wer ihn weitergegeben hat. Trennen Sie ein Glied. Oder widerrufen Sie die Freigabe, und alle verlieren sofort den Zugriff.",
+    "words": {
+     "chain": "ganze Kette",
+     "revoke": "widerrufen"
+    }
+   },
+   {
+    "lab": "Schritt 6 · Zugestellt",
+    "hl": "Zugestellt. Jedes Glied erlischt.",
+    "vo": "Mit der Zustellung endet die Freigabe. Niemand in der Kette kann die Adresse noch lesen.",
+    "words": {
+     "expires": "endet"
+    }
+   },
+   {
+    "lab": "",
+    "hl": "",
+    "vo": "Händler versenden, ohne Adressen zu speichern. Paketdienste planen nach Zone. Sie sehen jede Übergabe. AddrPass. Eine Freigabe. Jede Hand im Blick."
+   }
+  ],
+  "ui": {
+   "names": [
+    "Sie",
+    "Händler",
+    "Paketdienst",
+    "Partner",
+    "Zusteller"
+   ],
+   "shop": "SHOP",
+   "hands": "Hände an diesem Paket",
+   "holders": [
+    "Händler",
+    "Händler + Paketdienst",
+    "Händler + Paketdienst + Partner"
+   ],
+   "each": "Jeder hat eine Freigabe.",
+   "eachNot": "Jeder hat eine Freigabe, nicht Ihre Adresse.",
+   "request": "Anfrage",
+   "waiting": "Wartet auf Sie",
+   "approved": "Genehmigt",
+   "asked": "Lieferadresse, für diese Bestellung",
+   "holds": "Die Bestellung enthält ein Token.",
+   "handover": "Übergabe · eine Anfrage",
+   "toCarrier": "an: Paketdienst",
+   "readsZone": "liest: Zone",
+   "onScan": "bei einem Scan: volle Adresse",
+   "again": "Übergabe · erneut",
+   "toPartner": "an: Partner",
+   "readsBoth": "liest: Zone · bei einem Scan: Adresse",
+   "never": "Nie mehr, als der Paketdienst hat.",
+   "label": "Paketetikett",
+   "zone": "Zone NL-AMS-101",
+   "noName": "Kein Name. Keine Straße.",
+   "app": "Zusteller-App · Zusteller 0417",
+   "scanning": "Scannt…",
+   "point": "Kamera auf das Etikett richten",
+   "window": "Zustellfenster 09:00–13:00",
+   "recorded": "Scan erfasst · Zusteller 0417 · 10:42",
+   "holding": "Wer Zugriff hat",
+   "revokePass": "Ganz widerrufen",
+   "revoke": "Widerrufen",
+   "byRetailer": "Zone · weitergegeben von Händler",
+   "byCarrier": "Zone · weitergegeben von Paketdienst",
+   "log": "Ihr Zugriffsprotokoll",
+   "entries": [
+    [
+     "Paketdienst · Zone gelesen",
+     "12. Dez. 06:10"
+    ],
+    [
+     "Partner · Zone gelesen",
+     "12. Dez. 08:30"
+    ],
+    [
+     "Zusteller 0417 · Scan",
+     "12. Dez. 10:42"
+    ],
+    [
+     "Zugestellt · Freigabe beendet",
+     "12. Dez. 10:47"
+    ]
+   ],
+   "scopes": [
+    "Adresse",
+    "Zone"
+   ],
+   "zoneChip": "NUR ZONE",
+   "expired": "ABGELAUFEN",
+   "badges": [
+    "Speichert: <b>nur Token</b>",
+    "Sieht: <b>nur Zone</b>",
+    "Sieht: <b>nur Zone</b>",
+    "Sieht Adresse: <b>bei Scan</b>"
+   ],
+   "nothing": "Nichts lesbar",
+   "end": "Eine Freigabe. Jede Hand im Blick.",
+   "columns": [
+    [
+     "Händler",
+     "Ein Token zur Bestellung.",
+     "Nur die Zone weitergeben.",
+     "Eine Anfrage pro Übergabe."
+    ],
+    [
+     "Paketdienste",
+     "Planung nach Zone.",
+     "Letzte Meile weitergeben.",
+     "Jeder Scan im Protokoll."
+    ],
+    [
+     "Privatpersonen",
+     "Die ganze Kette sehen.",
+     "Ein Glied widerrufen, oder alles.",
+     "Ablauf bei Zustellung."
+    ]
+   ]
+  }
+ }
+}

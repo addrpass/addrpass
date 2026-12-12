@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { films } from "@/components/film/copy";
 import FilmPlayer from "@/components/film/FilmPlayer";
 import MarketingPage from "@/components/MarketingPage";
-import { CHAIN_FILM, CHAIN_PARTIES, CHAIN_RULES, SCOPES, STEPS } from "@/lib/content";
+import { CHAIN_PARTIES, CHAIN_RULES, SCOPES, STEPS } from "@/lib/content";
 
 export const metadata: Metadata = {
   title: "How it works",
   description: "One token stands in for an address across an order. Five steps, each with a short video.",
 };
+
+const FILM = films("en");
 
 const CODE: Record<number, { title: string; code: string } | undefined> = {
   2: {
@@ -93,7 +96,7 @@ export default function HowItWorks() {
           </header>
 
           <div className="panel p-3 sm:p-4">
-            <FilmPlayer label="AddrPass film" />
+            <FilmPlayer film={FILM.flow} label="AddrPass film" />
           </div>
 
           {STEPS.map((s) => {
@@ -107,7 +110,7 @@ export default function HowItWorks() {
                 <p className="max-w-[680px] text-[16px] text-fg-2">{s.body}</p>
                 <div className="flex flex-wrap items-start gap-6">
                   <div className="panel min-w-0 flex-[1_1_380px] p-3">
-                    <FilmPlayer track={s.track} transcript={false} label={`Step ${s.n} video: ${s.name}`} />
+                    <FilmPlayer film={FILM.flow} track={s.track} transcript={false} label={`Step ${s.n} video: ${s.name}`} />
                   </div>
                   <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-4">
                     <div className="panel overflow-x-auto">
@@ -147,13 +150,13 @@ export default function HowItWorks() {
           <section id="chain" aria-labelledby="chain-h" className="flex flex-col gap-4 border-t border-line pt-8">
             <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
               <h2 id="chain-h" className="text-2xl font-extrabold tracking-tight">Passing a delivery on</h2>
-              <span className="label text-fg-3">Film · {CHAIN_FILM.duration} · {CHAIN_FILM.sound}</span>
+              <span className="label text-fg-3">Film · {FILM.length.chain} · Narrated</span>
             </div>
             <p className="max-w-[680px] text-[16px] text-fg-2">
               A delivery often passes from the retailer to a carrier, and from the carrier to a partner for the last mile. Each hand-over is one request. The receiver gets no more than the sender holds, and the owner of the address sees every business in the chain.
             </p>
             <div className="panel p-3 sm:p-4">
-              <FilmPlayer film="chain" label="AddrPass film: the delivery chain" />
+              <FilmPlayer film={FILM.chain} label="AddrPass film: the delivery chain" />
             </div>
             <div className="panel overflow-x-auto">
               <table className="t min-w-[640px] text-[15px]">

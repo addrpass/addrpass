@@ -3,19 +3,21 @@
  * The film "The flow in one minute" and its five step videos. One imperative
  * timeline: every frame is a pure function of time, synced to the narration.
  * Kept imperative on purpose (it draws ~200 nodes per frame). The player around
- * it is in player.ts.
+ * it is in player.ts, its words in copy/ and its timings in timing/, one file
+ * per language.
  */
+import type { FlowCopy } from "./copy";
 import type { Film } from "./player";
 export type FilmTrack = "film" | "s1" | "s2" | "s3" | "s4" | "s5";
-const MARKUP = `
+const markup = (W: FlowCopy["ui"]) => `
 <svg data-f="world" viewBox="0 0 1920 1080" aria-hidden="true"></svg>
 <div class="abs" style="left:110px;top:56px;width:980px"><div class="lab" data-f="lab"></div><h2 class="hl" data-f="hl"></h2></div>
-<div class="abs glass scr" data-f="scr0"><div class="k">Copies of your address</div><div class="v" style="font-size:96px;line-height:1" data-f="cnt">0</div><div class="s" data-f="cntl">&nbsp;</div></div>
-<div class="abs glass scr" data-f="scr1"><div class="k">Pass <span class="pill">Active</span></div><div class="m" style="font-size:38px">AP-7X3K-9M2P</div><div class="s">Scope: delivery · Expires on delivery</div><div class="s">Address: encrypted in your vault</div></div>
-<div class="abs glass scr" data-f="scr2"><div class="k">Retailer database · order 4471</div><div class="m">ship_to: ap_tok_7X3K9M2P</div><div class="s" style="text-decoration:line-through">street · postcode · phone</div><div class="s">Not stored.</div></div>
-<div class="abs glass scr" data-f="scr3" style="display:flex;gap:26px;align-items:center"><svg width="170" height="170" viewBox="0 0 11 11" fill="#1B1440"><path d="M0 0h3v3H0zM8 0h3v3H8zM0 8h3v3H0zM4 0h1v1H4zM6 0h1v2H6zM4 2h2v1H4zM0 4h2v1H0zM3 4h1v2H3zM5 4h2v1H5zM8 4h1v1H8zM10 4h1v2h-1zM1 6h1v1H1zM4 6h1v1H4zM6 6h2v1H6zM4 8h1v1H4zM6 8h1v2H6zM8 8h1v1H8zM10 8h1v1h-1zM4 10h1v1H4zM8 10h3v1H8zM9 6h1v1H9z"/></svg><div><div class="k">Parcel label</div><div class="m" style="font-size:36px">NL-AMS-1016</div><div class="s">No name. No street.</div></div></div>
-<div class="abs glass scr" data-f="scr4"><div class="k">Delivery app · courier 0417</div><div class="v" data-f="app4">Scanning…</div><div class="s" data-f="app4s">&nbsp;</div></div>
-<div class="abs glass scr" data-f="scr5"><div class="k">Your access log</div><div class="row" data-f="lg0">Retailer · token received<span>11 Dec 16:02</span></div><div class="row" data-f="lg1">Carrier · zone read<span>12 Dec 06:10</span></div><div class="row" data-f="lg2">Courier 0417 · address read<span>12 Dec 10:42</span></div><div class="row" data-f="lg3">Pass expired<span>12 Dec 10:47</span></div></div>
+<div class="abs glass scr" data-f="scr0"><div class="k">${W.copies}</div><div class="v" style="font-size:96px;line-height:1" data-f="cnt">0</div><div class="s" data-f="cntl">&nbsp;</div></div>
+<div class="abs glass scr" data-f="scr1"><div class="k">${W.pass} <span class="pill">${W.active}</span></div><div class="m" style="font-size:38px">AP-7X3K-9M2P</div><div class="s">${W.scope}</div><div class="s">${W.encrypted}</div></div>
+<div class="abs glass scr" data-f="scr2"><div class="k">${W.database}</div><div class="m">ship_to: ap_tok_7X3K9M2P</div><div class="s" style="text-decoration:line-through">${W.fields}</div><div class="s">${W.notStored}</div></div>
+<div class="abs glass scr" data-f="scr3" style="display:flex;gap:26px;align-items:center"><svg width="170" height="170" viewBox="0 0 11 11" fill="#1B1440"><path d="M0 0h3v3H0zM8 0h3v3H8zM0 8h3v3H0zM4 0h1v1H4zM6 0h1v2H6zM4 2h2v1H4zM0 4h2v1H0zM3 4h1v2H3zM5 4h2v1H5zM8 4h1v1H8zM10 4h1v2h-1zM1 6h1v1H1zM4 6h1v1H4zM6 6h2v1H6zM4 8h1v1H4zM6 8h1v2H6zM8 8h1v1H8zM10 8h1v1h-1zM4 10h1v1H4zM8 10h3v1H8zM9 6h1v1H9z"/></svg><div><div class="k">${W.label}</div><div class="m" style="font-size:36px">NL-AMS-1016</div><div class="s">${W.noName}</div></div></div>
+<div class="abs glass scr" data-f="scr4"><div class="k">${W.app}</div><div class="v" data-f="app4">${W.scanning}</div><div class="s" data-f="app4s">&nbsp;</div></div>
+<div class="abs glass scr" data-f="scr5"><div class="k">${W.log}</div>${W.entries.map(([what,when],i)=>`<div class="row" data-f="lg${i}">${what}<span>${when}</span></div>`).join("")}</div>
 <div class="abs badge" data-f="bd1" style="left:760px"></div>
 <div class="abs badge" data-f="bd2" style="left:1230px"></div>
 <div class="abs badge" data-f="bd3" style="left:1690px"></div>
@@ -23,35 +25,18 @@ const MARKUP = `
 <div class="abs fact" data-f="f1" style="left:700px"><i></i><span></span></div>
 <div class="abs fact" data-f="f2" style="left:1290px"><i></i><span></span></div>
 <div class="abs glass" data-f="end">
-<div style="display:flex;align-items:center;gap:22px"><svg width="84" height="84" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#1B1440"/><circle cx="16" cy="13" r="4.2" fill="#fff"/><path d="M14 15.5L12.6 24h6.8L18 15.5Z" fill="#fff"/><circle cx="16" cy="13" r="1.6" fill="#6C50D0"/></svg><h2>One address. Many passes.</h2></div>
+<div style="display:flex;align-items:center;gap:22px"><svg width="84" height="84" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#1B1440"/><circle cx="16" cy="13" r="4.2" fill="#fff"/><path d="M14 15.5L12.6 24h6.8L18 15.5Z" fill="#fff"/><circle cx="16" cy="13" r="1.6" fill="#6C50D0"/></svg><h2>${W.end}</h2></div>
 <div class="cols">
-<div class="colx" data-f="e0"><h3>People</h3><p>Share a token, not an address.</p><p>See every access.</p><p>Revoke at any time.</p></div>
-<div class="colx" data-f="e1"><h3>Retailers</h3><p>No address in the database.</p><p>Nothing to leak.</p><p>Two API calls.</p></div>
-<div class="colx" data-f="e2"><h3>Carriers</h3><p>Short labels: code and zone.</p><p>Address shown at the door only.</p><p>A scan record for every delivery.</p></div>
+${W.columns.map((c,i)=>`<div class="colx" data-f="e${i}"><h3>${c[0]}</h3>${c.slice(1).map((p)=>`<p>${p}</p>`).join("")}</div>`).join("\n")}
 </div>
 <div class="lab" style="font-size:30px">addrpass.com</div>
 </div>
 `;
 const cl=(v)=>Math.max(0,Math.min(1,v)),seg=(p,a,b)=>cl((p-a)/(b-a)),eo=(x)=>1-Math.pow(1-x,3),eio=(x)=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2,lerp=(a,b,e)=>a+(b-a)*e;
-/* ---------- story: seven scenes; scenes 1 to 5 are also the step videos ---------- */
-const SCENES=[
-{lab:"The problem",hl:"One order. Four copies of your address.",vo:"Every online order copies your home address. To the shop. To the warehouse. To the label on the box. To the driver's phone."},
-{lab:"Step 1 · Share",hl:"Share a token. Not an address.",vo:"AddrPass changes one thing. You share a token, not an address. The address stays encrypted in your vault.",
- step:"Add your address once. AddrPass encrypts it before it is stored. Then create a pass. Choose what it reveals, how long it lasts, and how many times it can be read. Share it as a link or a QR code.",facts:["Encrypted, one key per account","Scope: full, delivery, zone, verify","Expiry, access limit and PIN"]},
-{lab:"Step 2 · Retailer",hl:"The retailer stores a token.",vo:"The retailer receives the token and stores nothing else. No address in its database. Nothing to leak.",
- step:"At checkout, the customer approves a request. The retailer receives a token and keeps it with the order. It holds no street, no postcode and no phone number. A breach of its database exposes no addresses.",facts:["Two API calls: request, resolve","No address fields in the order","Smaller breach exposure"]},
-{lab:"Step 3 · Label",hl:"The label carries a code.",vo:"The carrier receives only a delivery zone. The label carries a code. No name. No street.",
- step:"The retailer passes the token to its carrier. The carrier can read one thing: the delivery zone, enough to sort and route. The label shows a code and the zone. Anyone who sees the parcel sees no name and no street.",facts:["Zone scope: city and postcode","Short label: code and zone","Each handover is revocable"]},
-{lab:"Step 4 · Delivery",hl:"The courier scans. For this delivery only.",vo:"The courier scans the code in the delivery app. The address appears for this delivery only, inside the delivery window. Every scan is recorded.",
- step:"On the route, the courier scans the label in the delivery app. The full address appears for that courier, for that parcel, inside the delivery window. Each scan is logged with its time. The record protects the customer and the courier in a dispute.",facts:["Shown in the delivery window only","Scan log: who, when, which parcel","Evidence for both sides"]},
-{lab:"Step 5 · Expiry",hl:"Delivered. The token expires.",vo:"After delivery, the token expires. The address is gone from every system. You can also revoke it yourself, at any time.",
- step:"When the parcel is delivered, the token expires. The retailer, the carrier and the courier can no longer read the address. The owner sees every access in one log, and can revoke any pass early.",facts:["Automatic expiry on delivery","Revocation in one action","One log across every party"]},
-{lab:"",hl:"",vo:"People keep their privacy. Retailers hold no address to protect. Carriers print clean labels and keep a record of every delivery. AddrPass. One address. Many passes."}];
-/* Timings in seconds. Replaced with measured values when the narration is recorded. */
-const CUES={"film": [0.0, 10.56, 18.28, 25.4, 31.87, 42.52, 51.45, 69.17], "s1": 16.11, "s2": 15.83, "s3": 17.83, "s4": 18.38, "s5": 14.62};
-const AUDIO={"film": "/film/film.mp3", "s1": "/film/s1.mp3", "s2": "/film/s2.mp3", "s3": "/film/s3.mp3", "s4": "/film/s4.mp3", "s5": "/film/s5.mp3"};
-const TIMED={"film": [[0.35, "Every online order copies your home address."], [3.72, "To the shop."], [5.07, "To the warehouse."], [6.57, "To the label on the box."], [8.57, "To the driver's phone."], [10.91, "AddrPass changes one thing."], [12.95, "You share a token, not an address."], [15.54, "The address stays encrypted in your vault."], [18.63, "The retailer receives the token and stores nothing else."], [21.74, "No address in its database."], [23.72, "Nothing to leak."], [25.75, "The carrier receives only a delivery zone."], [28.07, "The label carries a code."], [29.65, "No name."], [30.46, "No street."], [32.22, "The courier scans the code in the delivery app."], [35.31, "The address appears for this delivery only, inside the delivery window."], [39.88, "Every scan is recorded."], [42.87, "After delivery, the token expires."], [45.58, "The address is gone from every system."], [47.99, "You can also revoke it yourself, at any time."], [51.8, "People keep their privacy."], [54.1, "Retailers hold no address to protect."], [56.99, "Carriers print clean labels and keep a record of every delivery."], [61.44, "AddrPass."], [62.89, "One address."], [64.87, "Many passes."]], "s1": [[0.3, "Add your address once."], [2.27, "AddrPass encrypts it before it is stored."], [4.87, "Then create a pass."], [6.54, "Choose what it reveals, how long it lasts, and how many times it can be read."], [12.29, "Share it as a link or a QR code."]], "s2": [[0.3, "At checkout, the customer approves a request."], [3.5, "The retailer receives a token and keeps it with the order."], [6.87, "It holds no street, no postcode and no phone number."], [11.03, "A breach of its database exposes no addresses."]], "s3": [[0.3, "The retailer passes the token to its carrier."], [3.4, "The carrier can read one thing: the delivery zone, enough to sort and route."], [9.8, "The label shows a code and the zone."], [12.71, "Anyone who sees the parcel sees no name and no street."]], "s4": [[0.3, "On the route, the courier scans the label in the delivery app."], [4.65, "The full address appears for that courier, for that parcel, inside the delivery window."], [10.83, "Each scan is logged with its time."], [13.84, "The record protects the customer and the courier in a dispute."]], "s5": [[0.3, "When the parcel is delivered, the token expires."], [3.79, "The retailer, the carrier and the courier can no longer read the address."], [8.54, "The owner sees every access in one log, and can revoke any pass early."]]};
-const TRACKS=[{id:"film",name:"Film",length:CUES.film[7],audio:AUDIO.film,captions:TIMED.film}].concat([1,2,3,4,5].map((k)=>({id:"s"+k,name:k+" · "+SCENES[k].lab.split("· ")[1],length:CUES["s"+k],audio:AUDIO["s"+k],captions:TIMED["s"+k]})));
+/* The story is seven scenes; scenes 1 to 5 are also the step videos. */
+export function flowFilm({name,scenes:SCENES,ui:W,timing}: FlowCopy): Film {
+const CUES=timing.cues;
+const TRACKS=[{id:"film",name,length:CUES.film[7],audio:timing.audio.film,captions:timing.captions.film}].concat([1,2,3,4,5].map((k)=>({id:"s"+k,name:k+" · "+SCENES[k].lab.split("· ")[1],length:CUES["s"+k],audio:timing.audio["s"+k],captions:timing.captions["s"+k]})));
 function build($,U){
 /* step: 0 for the film, 1 to 5 for a step video. L: the length of the track on screen. */
 let step=0,L=CUES.film[7];
@@ -70,11 +55,11 @@ ${X.map((x)=>`<ellipse cx="${x}" cy="806" rx="170" ry="22" fill="rgba(255,255,25
 <path d="M60 706L128 640L196 706Z" fill="${INK}"/><rect x="74" y="704" width="108" height="98" fill="#fff" stroke="${INK}" stroke-width="6"/><rect x="114" y="746" width="30" height="56" fill="#6C50D0"/>
 <g data-f="lock" opacity="0"><circle cx="128" cy="610" r="34" fill="#fff" stroke="#047857" stroke-width="6"/><rect x="114" y="606" width="28" height="22" rx="5" fill="#047857"/><path d="M119 606v-8a9 9 0 0 1 18 0v8" fill="none" stroke="#047857" stroke-width="5"/></g>
 ${person(X[0],"#6C50D0",false)}
-<rect x="655" y="630" width="210" height="172" fill="#fff" stroke="${INK}" stroke-width="6"/><rect x="643" y="600" width="234" height="48" rx="10" fill="${INK}"/><text x="760" y="634" text-anchor="middle" style="font-family:var(--font-body)" font-weight="800" font-size="27" fill="#fff" letter-spacing="3">SHOP</text><rect x="680" y="676" width="70" height="60" fill="#EBE5FF" stroke="${INK}" stroke-width="5"/><rect x="784" y="676" width="54" height="126" fill="#6C50D0"/>
+<rect x="655" y="630" width="210" height="172" fill="#fff" stroke="${INK}" stroke-width="6"/><rect x="643" y="600" width="234" height="48" rx="10" fill="${INK}"/><text x="760" y="634" text-anchor="middle" style="font-family:var(--font-body)" font-weight="800" font-size="27" fill="#fff" letter-spacing="3">${W.shop}</text><rect x="680" y="676" width="70" height="60" fill="#EBE5FF" stroke="${INK}" stroke-width="5"/><rect x="784" y="676" width="54" height="126" fill="#6C50D0"/>
 <path d="M1096 648L1230 584L1364 648Z" fill="${INK}"/><rect x="1110" y="646" width="240" height="156" fill="#fff" stroke="${INK}" stroke-width="6"/><rect x="1176" y="700" width="108" height="102" fill="#EBE5FF" stroke="${INK}" stroke-width="5"/><path d="M1176 726h108M1176 752h108M1176 778h108" stroke="${INK}" stroke-width="3"/>
 <rect x="1768" y="690" width="140" height="84" rx="14" fill="#fff" stroke="${INK}" stroke-width="6"/><rect x="1768" y="716" width="140" height="18" fill="#6C50D0"/><circle cx="1800" cy="780" r="20" fill="${INK}"/><circle cx="1880" cy="780" r="20" fill="${INK}"/>
 ${person(X[3],"#4A3E8A",true)}
-${lbl(X[0],"You")}${lbl(X[1],"Retailer")}${lbl(X[2],"Carrier")}${lbl(X[3],"Courier")}
+${lbl(X[0],W.you)}${lbl(X[1],W.retailer)}${lbl(X[2],W.carrier)}${lbl(X[3],W.courier)}
 <line data-f="beam" x1="1740" y1="668" x2="1590" y2="740" stroke="#6C50D0" stroke-width="8" stroke-linecap="round" opacity="0"/>
 <g data-f="pc" opacity="0"><rect x="-48" y="-44" width="96" height="88" rx="8" fill="#FFDDB0" stroke="${INK}" stroke-width="6"/><rect x="-28" y="-24" width="56" height="40" rx="4" fill="#fff" stroke="${INK}" stroke-width="3"/><rect x="-20" y="-16" width="16" height="16" fill="${INK}"/><rect x="2" y="-14" width="20" height="5" fill="${INK}"/><rect x="2" y="-4" width="14" height="5" fill="${INK}"/></g>
 ${card("a0")}${card("a1")}${card("a2")}${card("a3")}${card("a4")}
@@ -82,7 +67,7 @@ ${chip("k0",230)}${chip("k1",230)}${chip("k2",230)}${chip("k3",250)}${chip("tk",
 const P=(el,x,y,s,o)=>{el.setAttribute("transform",`translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${s.toFixed(3)})`);el.setAttribute("opacity",o.toFixed(3));};
 const arc=(x1,x2,y,pk,e)=>[lerp(x1,x2,e),y-pk*4*e*(1-e)];
 const O=(id,o,dy)=>{const el=$(id);el.style.opacity=cl(o).toFixed(3);if(dy!==undefined)el.style.translate=`0 ${dy.toFixed(1)}px`;};
-const ADDR=[[760,410],[1180,410],[1300,480],[1690,410]],CL=["","Shop database","Shop + warehouse","Shop + warehouse + label","Shop + warehouse + label + driver"];
+const ADDR=[[760,410],[1180,410],[1300,480],[1690,410]],CL=["",...W.copied];
 let lastScene=-1;
 function render(t){
  const p=pos(t),sc=Math.floor(p),f=p-sc,S=SCENES[sc];
@@ -95,8 +80,8 @@ function render(t){
  $("cnt").textContent=n;$("cntl").textContent=CL[n]||" ";
  $("lock").setAttribute("opacity",eo(seg(p,1.4,1.52)).toFixed(3));
  /* tokens */
- const ex=seg(p,5.5,5.66),tx=(id,s)=>{$(id).querySelector("text").textContent=ex>0.5?"EXPIRED":s;$(id).querySelector("rect").setAttribute("fill",ex>0.5?"#8A859A":INK);};
- tx("k0","AP-7X3K");tx("k1","AP-7X3K");tx("k2","ZONE 1016");tx("k3","09:00–13:00");tx("tk","AP-7X3K");
+ const ex=seg(p,5.5,5.66),tx=(id,s)=>{$(id).querySelector("text").textContent=ex>0.5?W.expired:s;$(id).querySelector("rect").setAttribute("fill",ex>0.5?"#8A859A":INK);};
+ tx("k0","AP-7X3K");tx("k1","AP-7X3K");tx("k2",W.zoneChip);tx("k3","09:00–13:00");tx("tk","AP-7X3K");
  const pop=(a)=>{const e=eo(seg(p,a,a+0.1));return[0.7+0.3*e,e];};
  let k=pop(1.42);P($("k0"),270,420,k[0],k[1]);
  k=pop(2.44);P($("k1"),760,420,k[0],k[1]);
@@ -111,12 +96,12 @@ function render(t){
  P($("pc"),px,py,1,po);
  const scan=seg(p,4.34,4.4)*(1-seg(p,4.52,4.58));$("beam").setAttribute("opacity",(scan*(0.6+0.4*Math.sin(t*18))).toFixed(3));
  /* station badges */
- const bd=(id,a,html)=>{const e=eo(seg(p,a,a+0.1));$(id).innerHTML=ex>0.5?"Nothing readable":html;O(id,e*(1-seg(p,6.0,6.06)));};
- bd("bd1",2.52,"Stores: <b>token only</b>");bd("bd2",3.6,"Sees: <b>zone only</b>");bd("bd3",4.64,"Sees address: <b>this delivery</b>");
+ const bd=(id,a,html)=>{const e=eo(seg(p,a,a+0.1));$(id).innerHTML=ex>0.5?W.nothing:html;O(id,e*(1-seg(p,6.0,6.06)));};
+ bd("bd1",2.52,W.badges[0]);bd("bd2",3.6,W.badges[1]);bd("bd3",4.64,W.badges[2]);
  /* screen cards */
  const vis=(i)=>{const on=sc===i?eo(seg(f,i===0?0.08:0.16,i===0?0.14:0.26))*(1-seg(f,0.96,1)):0;O("scr"+i,on,(1-on)*14);};
  for(let i=0;i<6;i++)vis(i);
- const shown=p>4.56;$("app4").textContent=shown?"Keizersgracht 221-B, Amsterdam":"Scanning…";$("app4s").textContent=shown?"Delivery window 09:00–13:00 · scan recorded":"Point the camera at the label";
+ const shown=p>4.56;$("app4").textContent=shown?"Keizersgracht 221-B, Amsterdam":W.scanning;$("app4s").textContent=shown?W.recorded:W.point;
  [5.12,5.2,5.28,5.6].forEach((a,i)=>O("lg"+i,eo(seg(p,a,a+0.08))));
  /* facts (step videos) */
  [0,1,2].forEach((i)=>{const e=step?eo(seg(f,0.3+i*0.2,0.38+i*0.2)):0;O("f"+i,e,(1-e)*14);});
@@ -132,4 +117,5 @@ return{
  still(){return step?L*0.86:L-3.5;},
 };
 }
-export const FLOW: Film = { markup: MARKUP, tracks: TRACKS, build };
+return { markup: markup(W), tracks: TRACKS, build };
+}

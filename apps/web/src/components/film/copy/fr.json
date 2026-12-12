@@ -1,0 +1,325 @@
+{
+ "player": {
+  "play": "Lire",
+  "pause": "Pause",
+  "loading": "Chargement…",
+  "position": "Position",
+  "video": "Vidéo",
+  "transcript": "Transcription",
+  "failed": "Le son n’a pas été chargé. Le film est lu avec les sous-titres.",
+  "silent": "Ce film a des sous-titres et pas de son."
+ },
+ "flow": {
+  "name": "Film",
+  "scenes": [
+   {
+    "lab": "Le problème",
+    "hl": "Une commande. Quatre copies de votre adresse.",
+    "vo": "Chaque commande en ligne copie votre adresse. Vers la boutique. Vers l’entrepôt. Vers l’étiquette du colis. Vers le téléphone du livreur."
+   },
+   {
+    "lab": "Étape 1 · Partage",
+    "hl": "Partagez un jeton. Pas une adresse.",
+    "vo": "AddrPass change une chose. Vous partagez un jeton, pas une adresse. L’adresse reste chiffrée dans votre coffre.",
+    "step": "Saisissez votre adresse une seule fois. AddrPass la chiffre avant de l’enregistrer. Créez ensuite un pass. Choisissez ce qu’il révèle, combien de temps il dure et combien de fois il peut être lu. Partagez-le par un lien ou un code QR.",
+    "facts": [
+     "Chiffrée, une clé par compte",
+     "Portée : totale, livraison, zone, pays",
+     "Expiration, limite d’accès et PIN"
+    ]
+   },
+   {
+    "lab": "Étape 2 · Commerçant",
+    "hl": "Le commerçant garde un jeton.",
+    "vo": "Le commerçant reçoit le jeton et n’enregistre rien d’autre. Aucune adresse dans sa base de données. Rien qui puisse fuiter.",
+    "step": "Au moment de payer, le client approuve une demande. Le commerçant reçoit un jeton et le garde avec la commande. Il ne détient ni rue, ni code postal, ni numéro de téléphone. Une fuite de sa base de données n’expose aucune adresse.",
+    "facts": [
+     "Deux appels d’API : demander, lire",
+     "Aucun champ d’adresse",
+     "Moins d’exposition en cas de fuite"
+    ]
+   },
+   {
+    "lab": "Étape 3 · Étiquette",
+    "hl": "L’étiquette porte un code.",
+    "vo": "Le transporteur ne reçoit qu’une zone de livraison. L’étiquette porte un code. Pas de nom. Pas de rue.",
+    "step": "Le commerçant transmet le jeton à son transporteur. Le transporteur ne peut lire qu’une chose : la zone de livraison, assez pour trier et acheminer. L’étiquette montre un code et la zone. Celui qui voit le colis ne voit ni nom ni rue.",
+    "facts": [
+     "Portée zone : ville et code postal",
+     "Étiquette courte : code et zone",
+     "Chaque transmission est révocable"
+    ]
+   },
+   {
+    "lab": "Étape 4 · Livraison",
+    "hl": "Le livreur scanne. Pour cette livraison seulement.",
+    "vo": "Le livreur scanne le code dans l’application de livraison. L’adresse apparaît pour cette livraison seulement, pendant le créneau de livraison. Chaque scan est enregistré.",
+    "step": "En tournée, le livreur scanne l’étiquette dans l’application de livraison. L’adresse complète apparaît pour ce livreur, pour ce colis, pendant le créneau de livraison. Chaque scan est enregistré avec son heure. Cette trace protège le client et le livreur en cas de litige.",
+    "facts": [
+     "Visible pendant le créneau seulement",
+     "Journal : qui, quand, quel colis",
+     "Une preuve pour les deux parties"
+    ]
+   },
+   {
+    "lab": "Étape 5 · Expiration",
+    "hl": "Livré. Le jeton expire.",
+    "vo": "Après la livraison, le jeton expire. L’adresse a disparu de tous les systèmes. Vous pouvez aussi le révoquer vous-même, à tout moment.",
+    "step": "Quand le colis est livré, le jeton expire. Le commerçant, le transporteur et le livreur ne peuvent plus lire l’adresse. Le titulaire voit chaque accès dans un seul journal, et peut révoquer un pass avant son terme.",
+    "facts": [
+     "Expiration automatique à la livraison",
+     "Révocation en une action",
+     "Un journal pour tous les acteurs"
+    ]
+   },
+   {
+    "lab": "",
+    "hl": "",
+    "vo": "Les particuliers gardent leur vie privée. Les commerçants n’ont aucune adresse à protéger. Les transporteurs impriment des étiquettes nettes et gardent une trace de chaque livraison. AddrPass. Une adresse. Plusieurs pass."
+   }
+  ],
+  "ui": {
+   "you": "Vous",
+   "retailer": "Commerçant",
+   "carrier": "Transporteur",
+   "courier": "Livreur",
+   "shop": "BOUTIQUE",
+   "copies": "Copies de votre adresse",
+   "copied": [
+    "Base de la boutique",
+    "Boutique + entrepôt",
+    "Boutique + entrepôt + étiquette",
+    "Boutique + entrepôt + étiquette + livreur"
+   ],
+   "pass": "Pass",
+   "active": "Actif",
+   "scope": "Portée : livraison · Expire à la livraison",
+   "encrypted": "Adresse : chiffrée dans votre coffre",
+   "database": "Base du commerçant · commande 4471",
+   "fields": "rue · code postal · téléphone",
+   "notStored": "Non enregistrés.",
+   "label": "Étiquette du colis",
+   "noName": "Pas de nom. Pas de rue.",
+   "app": "Application · livreur 0417",
+   "scanning": "Scan en cours…",
+   "point": "Visez l’étiquette avec la caméra",
+   "recorded": "Créneau 09:00–13:00 · scan enregistré",
+   "log": "Votre journal d’accès",
+   "entries": [
+    [
+     "Commerçant · jeton reçu",
+     "11 déc. 16:02"
+    ],
+    [
+     "Transporteur · zone lue",
+     "12 déc. 06:10"
+    ],
+    [
+     "Livreur 0417 · adresse lue",
+     "12 déc. 10:42"
+    ],
+    [
+     "Pass expiré",
+     "12 déc. 10:47"
+    ]
+   ],
+   "zoneChip": "ZONE 1016",
+   "expired": "EXPIRÉ",
+   "badges": [
+    "Garde : <b>le jeton seul</b>",
+    "Voit : <b>la zone seule</b>",
+    "Voit l’adresse : <b>cette livraison</b>"
+   ],
+   "nothing": "Rien de lisible",
+   "end": "Une adresse. Plusieurs pass.",
+   "columns": [
+    [
+     "Particuliers",
+     "Partagez un jeton, pas une adresse.",
+     "Voyez chaque accès.",
+     "Révoquez à tout moment."
+    ],
+    [
+     "Commerçants",
+     "Aucune adresse dans la base.",
+     "Rien qui puisse fuiter.",
+     "Deux appels d’API."
+    ],
+    [
+     "Transporteurs",
+     "Étiquettes courtes : code et zone.",
+     "Adresse visible à la porte seulement.",
+     "Une trace de chaque livraison."
+    ]
+   ]
+  }
+ },
+ "chain": {
+  "name": "La chaîne de livraison",
+  "scenes": [
+   {
+    "lab": "La chaîne",
+    "hl": "Un colis. Plusieurs mains.",
+    "vo": "Un colis passe par plusieurs mains. Le commerçant. Le transporteur. Un partenaire pour le dernier kilomètre. Avec AddrPass, chacun détient un pass. Pas votre adresse."
+   },
+   {
+    "lab": "Étape 1 · Paiement",
+    "hl": "Le commerçant garde un jeton.",
+    "vo": "Au moment de payer, vous approuvez la demande du commerçant. Le commerçant garde un jeton avec la commande.",
+    "words": {
+     "approve": "approuvez",
+     "token": "jeton"
+    }
+   },
+   {
+    "lab": "Étape 2 · Transmission",
+    "hl": "Le commerçant transmet moins qu’il ne détient.",
+    "vo": "Pour expédier, le commerçant transmet la livraison en une seule requête. Le transporteur lit la zone. Il ne voit l’adresse complète que lorsqu’un livreur scanne.",
+    "words": {
+     "passes": "transmet la livraison",
+     "zone": "zone",
+     "courierScans": "livreur scanne"
+    }
+   },
+   {
+    "lab": "Étape 3 · Dernier kilomètre",
+    "hl": "Le dernier kilomètre se transmet aussi.",
+    "vo": "Pour le dernier kilomètre, le transporteur peut la transmettre à nouveau, à un partenaire. Personne ne transmet plus qu’il ne détient.",
+    "words": {
+     "passAgain": "transmettre à nouveau",
+     "partner": "partenaire"
+    }
+   },
+   {
+    "lab": "Étape 4 · Livraison",
+    "hl": "Salarié ou sous-traitant. Chaque scan est enregistré.",
+    "vo": "Celui qui livre imprime une étiquette avec un code et fixe un créneau de livraison. Le livreur, salarié ou sous-traitant, la scanne dans l’application de livraison. Chaque scan est enregistré avec l’identifiant du livreur.",
+    "words": {
+     "label": "étiquette",
+     "window": "créneau de livraison",
+     "scans": "scanne",
+     "recorded": "enregistré"
+    }
+   },
+   {
+    "lab": "Étape 5 · Votre vue",
+    "hl": "Vous voyez toute la chaîne.",
+    "vo": "Sous votre pass, vous voyez toute la chaîne. Qui détient un accès, et qui l’a transmis. Coupez un maillon. Ou révoquez le pass, et tous perdent l’accès aussitôt.",
+    "words": {
+     "chain": "toute la chaîne",
+     "revoke": "révoquez"
+    }
+   },
+   {
+    "lab": "Étape 6 · Livré",
+    "hl": "Livré. Chaque maillon s’éteint.",
+    "vo": "À la livraison, le pass expire. Plus personne dans la chaîne ne peut lire l’adresse.",
+    "words": {
+     "expires": "expire"
+    }
+   },
+   {
+    "lab": "",
+    "hl": "",
+    "vo": "Les commerçants expédient sans stocker d’adresses. Les transporteurs acheminent par zone. Vous voyez chaque transmission. AddrPass. Un pass. Chaque main est connue."
+   }
+  ],
+  "ui": {
+   "names": [
+    "Vous",
+    "Commerçant",
+    "Transporteur",
+    "Partenaire",
+    "Livreur"
+   ],
+   "shop": "BOUTIQUE",
+   "hands": "Mains sur ce colis",
+   "holders": [
+    "Commerçant",
+    "Commerçant + transporteur",
+    "Commerçant + transporteur + partenaire"
+   ],
+   "each": "Chacun détient un pass.",
+   "eachNot": "Chacun détient un pass, pas votre adresse.",
+   "request": "Demande",
+   "waiting": "En attente",
+   "approved": "Approuvée",
+   "asked": "Adresse, pour cette commande",
+   "holds": "La commande contient un jeton.",
+   "handover": "Transmission · une requête",
+   "toCarrier": "à : transporteur",
+   "readsZone": "lit : zone",
+   "onScan": "lors d’un scan : adresse complète",
+   "again": "Transmission · à nouveau",
+   "toPartner": "à : partenaire",
+   "readsBoth": "lit : zone · lors d’un scan : adresse",
+   "never": "Jamais plus que le transporteur ne détient.",
+   "label": "Étiquette du colis",
+   "zone": "Zone NL-AMS-101",
+   "noName": "Pas de nom. Pas de rue.",
+   "app": "Application · livreur 0417",
+   "scanning": "Scan en cours…",
+   "point": "Visez l’étiquette avec la caméra",
+   "window": "Créneau de livraison 09:00–13:00",
+   "recorded": "Scan enregistré · livreur 0417 · 10:42",
+   "holding": "Qui a accès",
+   "revokePass": "Révoquer le pass",
+   "revoke": "Révoquer",
+   "byRetailer": "Zone · transmise par Commerçant",
+   "byCarrier": "Zone · transmise par Transporteur",
+   "log": "Votre journal d’accès",
+   "entries": [
+    [
+     "Transporteur · zone lue",
+     "12 déc. 06:10"
+    ],
+    [
+     "Partenaire · zone lue",
+     "12 déc. 08:30"
+    ],
+    [
+     "Livreur 0417 · scan",
+     "12 déc. 10:42"
+    ],
+    [
+     "Livré · pass expiré",
+     "12 déc. 10:47"
+    ]
+   ],
+   "scopes": [
+    "adresse",
+    "zone"
+   ],
+   "zoneChip": "ZONE SEULE",
+   "expired": "EXPIRÉ",
+   "badges": [
+    "Garde : <b>le jeton seul</b>",
+    "Voit : <b>la zone</b>",
+    "Voit : <b>la zone</b>",
+    "Voit l’adresse : <b>au scan</b>"
+   ],
+   "nothing": "Rien de lisible",
+   "end": "Un pass. Chaque main est connue.",
+   "columns": [
+    [
+     "Commerçants",
+     "Un jeton avec la commande.",
+     "Ne transmettez que la zone.",
+     "Une requête par transmission."
+    ],
+    [
+     "Transporteurs",
+     "Acheminez par zone.",
+     "Transmettez le dernier kilomètre.",
+     "Chaque scan est enregistré."
+    ],
+    [
+     "Particuliers",
+     "Voyez toute la chaîne.",
+     "Révoquez un maillon, ou le pass.",
+     "Expiration à la livraison."
+    ]
+   ]
+  }
+ }
+}

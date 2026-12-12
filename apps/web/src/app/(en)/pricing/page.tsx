@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import MarketingPage from "@/components/MarketingPage";
 import Plans from "@/components/Plans";
+import { LANDING } from "@/lib/landing";
 
 export const metadata: Metadata = {
   title: "Pricing",
@@ -26,7 +27,7 @@ export default function PricingPage() {
           <h1 className="h-display text-[clamp(34px,4vw,52px)]">Free for individuals. From $9 a month.</h1>
           <p className="max-w-[620px] text-[17px] text-fg-2">A resolution is one read of an address through a pass or a courier scan. Self-hosting is free under AGPL-3.0.</p>
         </header>
-        <Plans />
+        <Plans t={LANDING.en.pricing} />
         <div className="panel overflow-x-auto">
           <table className="t min-w-[640px] text-[15px]">
             <thead>

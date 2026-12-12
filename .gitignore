@@ -33,3 +33,6 @@ Thumbs.db
 *.pem
 *.key
 *.cert
+
+# Recordings the film sound is mixed from
+apps/web/.film-audio/

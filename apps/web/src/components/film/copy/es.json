@@ -1,0 +1,325 @@
+{
+ "player": {
+  "play": "Reproducir",
+  "pause": "Pausar",
+  "loading": "Cargando…",
+  "position": "Posición",
+  "video": "Vídeo",
+  "transcript": "Transcripción",
+  "failed": "El sonido no se ha cargado. El vídeo se reproduce con subtítulos.",
+  "silent": "Este vídeo tiene subtítulos y no tiene sonido."
+ },
+ "flow": {
+  "name": "Vídeo",
+  "scenes": [
+   {
+    "lab": "El problema",
+    "hl": "Un pedido. Cuatro copias de su dirección.",
+    "vo": "Cada pedido en línea copia su dirección. A la tienda. Al almacén. A la etiqueta de la caja. Al teléfono del repartidor."
+   },
+   {
+    "lab": "Paso 1 · Compartir",
+    "hl": "Comparta un token. No una dirección.",
+    "vo": "AddrPass cambia una cosa. Usted comparte un token, no una dirección. La dirección sigue cifrada en su caja fuerte.",
+    "step": "Añada su dirección una sola vez. AddrPass la cifra antes de guardarla. Después, cree un pase. Elija qué muestra, cuánto dura y cuántas veces se puede leer. Compártalo como enlace o como código QR.",
+    "facts": [
+     "Cifrada, una clave por cuenta",
+     "Alcance: total, entrega, zona, país",
+     "Caducidad, límite de accesos y PIN"
+    ]
+   },
+   {
+    "lab": "Paso 2 · Tienda",
+    "hl": "La tienda guarda un token.",
+    "vo": "La tienda recibe el token y no guarda nada más. Ninguna dirección en su base de datos. Nada que filtrar.",
+    "step": "Al pagar, el cliente aprueba una solicitud. La tienda recibe un token y lo guarda con el pedido. No tiene calle, ni código postal, ni número de teléfono. Una filtración de su base de datos no expone ninguna dirección.",
+    "facts": [
+     "Dos llamadas a la API: pedir, leer",
+     "Sin campos de dirección en el pedido",
+     "Menos daño si hay una filtración"
+    ]
+   },
+   {
+    "lab": "Paso 3 · Etiqueta",
+    "hl": "La etiqueta lleva un código.",
+    "vo": "El transportista recibe solo una zona de entrega. La etiqueta lleva un código. Sin nombre. Sin calle.",
+    "step": "La tienda pasa el token a su transportista. El transportista puede leer una sola cosa: la zona de entrega, suficiente para clasificar y trazar la ruta. La etiqueta muestra un código y la zona. Quien ve el paquete no ve ningún nombre ni ninguna calle.",
+    "facts": [
+     "Alcance zona: ciudad y código postal",
+     "Etiqueta corta: código y zona",
+     "Cada cesión se puede revocar"
+    ]
+   },
+   {
+    "lab": "Paso 4 · Entrega",
+    "hl": "El repartidor escanea. Solo para esta entrega.",
+    "vo": "El repartidor escanea el código en la aplicación de reparto. La dirección aparece solo para esta entrega, dentro de la franja de entrega. Cada escaneo queda registrado.",
+    "step": "En la ruta, el repartidor escanea la etiqueta en la aplicación de reparto. La dirección completa aparece para ese repartidor, para ese paquete, dentro de la franja de entrega. Cada escaneo queda registrado con su hora. El registro protege al cliente y al repartidor en caso de disputa.",
+    "facts": [
+     "Visible solo en la franja de entrega",
+     "Registro: quién, cuándo, qué paquete",
+     "Una prueba para ambas partes"
+    ]
+   },
+   {
+    "lab": "Paso 5 · Caducidad",
+    "hl": "Entregado. El token caduca.",
+    "vo": "Tras la entrega, el token caduca. La dirección desaparece de todos los sistemas. También puede revocarlo usted, en cualquier momento.",
+    "step": "Cuando el paquete se entrega, el token caduca. La tienda, el transportista y el repartidor ya no pueden leer la dirección. El titular ve cada acceso en un solo registro, y puede revocar cualquier pase antes de tiempo.",
+    "facts": [
+     "Caduca solo con la entrega",
+     "Revocación en un solo paso",
+     "Un registro para todas las partes"
+    ]
+   },
+   {
+    "lab": "",
+    "hl": "",
+    "vo": "Las personas conservan su privacidad. Las tiendas no tienen direcciones que proteger. Los transportistas imprimen etiquetas limpias y guardan un registro de cada entrega. AddrPass. Una dirección. Muchos pases."
+   }
+  ],
+  "ui": {
+   "you": "Usted",
+   "retailer": "Tienda",
+   "carrier": "Transportista",
+   "courier": "Repartidor",
+   "shop": "TIENDA",
+   "copies": "Copias de su dirección",
+   "copied": [
+    "Base de datos de la tienda",
+    "Tienda + almacén",
+    "Tienda + almacén + etiqueta",
+    "Tienda + almacén + etiqueta + repartidor"
+   ],
+   "pass": "Pase",
+   "active": "Activo",
+   "scope": "Alcance: entrega · Caduca con la entrega",
+   "encrypted": "Dirección: cifrada en su caja fuerte",
+   "database": "Base de la tienda · pedido 4471",
+   "fields": "calle · código postal · teléfono",
+   "notStored": "No se guardan.",
+   "label": "Etiqueta del paquete",
+   "noName": "Sin nombre. Sin calle.",
+   "app": "Aplicación · repartidor 0417",
+   "scanning": "Escaneando…",
+   "point": "Apunte la cámara a la etiqueta",
+   "recorded": "Franja 09:00–13:00 · escaneo registrado",
+   "log": "Su registro de accesos",
+   "entries": [
+    [
+     "Tienda · token recibido",
+     "11 dic 16:02"
+    ],
+    [
+     "Transportista · zona leída",
+     "12 dic 06:10"
+    ],
+    [
+     "Repartidor 0417 · dirección leída",
+     "12 dic 10:42"
+    ],
+    [
+     "Pase caducado",
+     "12 dic 10:47"
+    ]
+   ],
+   "zoneChip": "ZONA 1016",
+   "expired": "CADUCADO",
+   "badges": [
+    "Guarda: <b>solo el token</b>",
+    "Ve: <b>solo la zona</b>",
+    "Ve la dirección: <b>esta entrega</b>"
+   ],
+   "nothing": "Nada legible",
+   "end": "Una dirección. Muchos pases.",
+   "columns": [
+    [
+     "Particulares",
+     "Comparta un token, no una dirección.",
+     "Vea cada acceso.",
+     "Revoque en cualquier momento."
+    ],
+    [
+     "Tiendas",
+     "Sin direcciones en la base de datos.",
+     "Nada que filtrar.",
+     "Dos llamadas a la API."
+    ],
+    [
+     "Transportistas",
+     "Etiquetas cortas: código y zona.",
+     "Dirección visible solo en la puerta.",
+     "Un registro de cada entrega."
+    ]
+   ]
+  }
+ },
+ "chain": {
+  "name": "La cadena de entrega",
+  "scenes": [
+   {
+    "lab": "La cadena",
+    "hl": "Un paquete. Muchas manos.",
+    "vo": "Un paquete pasa por muchas manos. La tienda. El transportista. Un colaborador para la última milla. Con AddrPass, cada uno tiene un pase. No su dirección."
+   },
+   {
+    "lab": "Paso 1 · Pago",
+    "hl": "La tienda guarda un token.",
+    "vo": "Al pagar, usted aprueba la solicitud de la tienda. La tienda guarda un token con el pedido.",
+    "words": {
+     "approve": "aprueba",
+     "token": "token"
+    }
+   },
+   {
+    "lab": "Paso 2 · Cesión",
+    "hl": "La tienda cede menos de lo que tiene.",
+    "vo": "Para el envío, la tienda cede la entrega con una sola solicitud. El transportista lee la zona. Solo ve la dirección completa cuando un repartidor escanea.",
+    "words": {
+     "passes": "cede la entrega",
+     "zone": "zona",
+     "courierScans": "repartidor escanea"
+    }
+   },
+   {
+    "lab": "Paso 3 · Última milla",
+    "hl": "La última milla también se puede ceder.",
+    "vo": "Para la última milla, el transportista puede cederla de nuevo, a un colaborador. Nadie cede más de lo que tiene.",
+    "words": {
+     "passAgain": "cederla de nuevo",
+     "partner": "colaborador"
+    }
+   },
+   {
+    "lab": "Paso 4 · Entrega",
+    "hl": "Propio o subcontratado. Cada escaneo se registra.",
+    "vo": "Quien entrega imprime una etiqueta con un código y fija una franja de entrega. El repartidor, propio o subcontratado, la escanea en la aplicación de reparto. Cada escaneo queda registrado con el número del repartidor.",
+    "words": {
+     "label": "etiqueta",
+     "window": "franja de entrega",
+     "scans": "escanea",
+     "recorded": "registrado"
+    }
+   },
+   {
+    "lab": "Paso 5 · Su vista",
+    "hl": "Usted ve toda la cadena.",
+    "vo": "Bajo su pase, usted ve toda la cadena. Quién tiene acceso, y quién se lo cedió. Corte un eslabón. O revoque el pase, y todos pierden el acceso al instante.",
+    "words": {
+     "chain": "toda la cadena",
+     "revoke": "revoque"
+    }
+   },
+   {
+    "lab": "Paso 6 · Entregado",
+    "hl": "Entregado. Cada eslabón se apaga.",
+    "vo": "Con la entrega, el pase caduca. Nadie en la cadena puede leer ya la dirección.",
+    "words": {
+     "expires": "caduca"
+    }
+   },
+   {
+    "lab": "",
+    "hl": "",
+    "vo": "Las tiendas envían sin guardar direcciones. Los transportistas trazan rutas por zona. Usted ve cada cesión. AddrPass. Un pase. Cada mano, a la vista."
+   }
+  ],
+  "ui": {
+   "names": [
+    "Usted",
+    "Tienda",
+    "Transportista",
+    "Colaborador",
+    "Repartidor"
+   ],
+   "shop": "TIENDA",
+   "hands": "Manos en este paquete",
+   "holders": [
+    "Tienda",
+    "Tienda + transportista",
+    "Tienda + transportista + colaborador"
+   ],
+   "each": "Cada uno tiene un pase.",
+   "eachNot": "Cada uno tiene un pase, no su dirección.",
+   "request": "Solicitud",
+   "waiting": "Pendiente de usted",
+   "approved": "Aprobada",
+   "asked": "Dirección, para este pedido",
+   "holds": "El pedido contiene un token.",
+   "handover": "Cesión · una solicitud",
+   "toCarrier": "a: transportista",
+   "readsZone": "lee: zona",
+   "onScan": "en un escaneo: dirección completa",
+   "again": "Cesión · de nuevo",
+   "toPartner": "a: colaborador",
+   "readsBoth": "lee: zona · en un escaneo: dirección",
+   "never": "Nunca más de lo que tiene el transportista.",
+   "label": "Etiqueta del paquete",
+   "zone": "Zona NL-AMS-101",
+   "noName": "Sin nombre. Sin calle.",
+   "app": "Aplicación · repartidor 0417",
+   "scanning": "Escaneando…",
+   "point": "Apunte la cámara a la etiqueta",
+   "window": "Franja de entrega 09:00–13:00",
+   "recorded": "Escaneo registrado · repartidor 0417 · 10:42",
+   "holding": "Quién tiene acceso",
+   "revokePass": "Revocar el pase",
+   "revoke": "Revocar",
+   "byRetailer": "Zona · cedida por Tienda",
+   "byCarrier": "Zona · cedida por Transportista",
+   "log": "Su registro de accesos",
+   "entries": [
+    [
+     "Transportista · zona leída",
+     "12 dic 06:10"
+    ],
+    [
+     "Colaborador · zona leída",
+     "12 dic 08:30"
+    ],
+    [
+     "Repartidor 0417 · escaneo",
+     "12 dic 10:42"
+    ],
+    [
+     "Entregado · pase caducado",
+     "12 dic 10:47"
+    ]
+   ],
+   "scopes": [
+    "dirección",
+    "zona"
+   ],
+   "zoneChip": "SOLO ZONA",
+   "expired": "CADUCADO",
+   "badges": [
+    "Guarda: <b>solo el token</b>",
+    "Ve: <b>solo la zona</b>",
+    "Ve: <b>solo la zona</b>",
+    "Ve la dirección: <b>al escanear</b>"
+   ],
+   "nothing": "Nada legible",
+   "end": "Un pase. Cada mano, a la vista.",
+   "columns": [
+    [
+     "Tiendas",
+     "Un token con el pedido.",
+     "Ceda solo la zona.",
+     "Una solicitud por cesión."
+    ],
+    [
+     "Transportistas",
+     "Rutas por zona.",
+     "Ceda la última milla.",
+     "Cada escaneo, registrado."
+    ],
+    [
+     "Particulares",
+     "Vea toda la cadena.",
+     "Revoque un eslabón, o el pase.",
+     "Caduca con la entrega."
+    ]
+   ]
+  }
+ }
+}
