@@ -31,7 +31,7 @@ const REST = [770, 1185, 1545, 360];
 const GROUND = 756;
 
 const QR = `<svg width="170" height="170" viewBox="0 0 11 11" fill="${INK}"><path d="M0 0h3v3H0zM8 0h3v3H8zM0 8h3v3H0zM4 0h1v1H4zM6 0h1v2H6zM4 2h2v1H4zM0 4h2v1H0zM3 4h1v2H3zM5 4h2v1H5zM8 4h1v1H8zM10 4h1v2h-1zM1 6h1v1H1zM4 6h1v1H4zM6 6h2v1H6zM4 8h1v1H4zM6 8h1v2H6zM8 8h1v1H8zM10 8h1v1h-1zM4 10h1v1H4zM8 10h3v1H8zM9 6h1v1H9z"/></svg>`;
-const LOGO = `<svg width="84" height="84" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${INK}"/><circle cx="16" cy="13" r="4.2" fill="#fff"/><path d="M14 15.5L12.6 24h6.8L18 15.5Z" fill="#fff"/><circle cx="16" cy="13" r="1.6" fill="${VIO}"/></svg>`;
+const LOGO = `<svg width="84" height="84" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${INK}"/><path d="M8 6h16a2 2 0 0 1 2 2v5.5a2.5 2.5 0 0 0 0 5V24a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-5.5a2.5 2.5 0 0 0 0-5V8a2 2 0 0 1 2-2Z" fill="#fff"/><rect x="10" y="8.5" width="5" height="5" rx="1.3" fill="${INK}"/><rect x="11.7" y="10.2" width="1.6" height="1.6" rx=".4" fill="#fff"/><rect x="17" y="8.5" width="5" height="5" rx="1.3" fill="${INK}"/><rect x="18.7" y="10.2" width="1.6" height="1.6" rx=".4" fill="#fff"/><rect x="10" y="18.5" width="5" height="5" rx="1.3" fill="${INK}"/><rect x="11.7" y="20.2" width="1.6" height="1.6" rx=".4" fill="#fff"/><rect x="18.2" y="19.7" width="2.6" height="2.6" rx=".7" fill="${INK}"/></svg>`;
 
 const markup = (W: ChainCopy["ui"]) => `
 <svg data-f="world" viewBox="0 0 1920 1080" aria-hidden="true"></svg>

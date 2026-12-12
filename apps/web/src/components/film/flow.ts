@@ -25,7 +25,7 @@ const markup = (W: FlowCopy["ui"]) => `
 <div class="abs fact" data-f="f1" style="left:700px"><i></i><span></span></div>
 <div class="abs fact" data-f="f2" style="left:1290px"><i></i><span></span></div>
 <div class="abs glass" data-f="end">
-<div style="display:flex;align-items:center;gap:22px"><svg width="84" height="84" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#1B1440"/><circle cx="16" cy="13" r="4.2" fill="#fff"/><path d="M14 15.5L12.6 24h6.8L18 15.5Z" fill="#fff"/><circle cx="16" cy="13" r="1.6" fill="#6C50D0"/></svg><h2>${W.end}</h2></div>
+<div style="display:flex;align-items:center;gap:22px"><svg width="84" height="84" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#1B1440"/><path d="M8 6h16a2 2 0 0 1 2 2v5.5a2.5 2.5 0 0 0 0 5V24a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-5.5a2.5 2.5 0 0 0 0-5V8a2 2 0 0 1 2-2Z" fill="#fff"/><rect x="10" y="8.5" width="5" height="5" rx="1.3" fill="#1B1440"/><rect x="11.7" y="10.2" width="1.6" height="1.6" rx=".4" fill="#fff"/><rect x="17" y="8.5" width="5" height="5" rx="1.3" fill="#1B1440"/><rect x="18.7" y="10.2" width="1.6" height="1.6" rx=".4" fill="#fff"/><rect x="10" y="18.5" width="5" height="5" rx="1.3" fill="#1B1440"/><rect x="11.7" y="20.2" width="1.6" height="1.6" rx=".4" fill="#fff"/><rect x="18.2" y="19.7" width="2.6" height="2.6" rx=".7" fill="#1B1440"/></svg><h2>${W.end}</h2></div>
 <div class="cols">
 ${W.columns.map((c,i)=>`<div class="colx" data-f="e${i}"><h3>${c[0]}</h3>${c.slice(1).map((p)=>`<p>${p}</p>`).join("")}</div>`).join("\n")}
 </div>

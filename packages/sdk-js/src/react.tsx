@@ -171,9 +171,7 @@ const defaultButtonStyle: React.CSSProperties = {
 function ShieldIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 32 32" fill="none">
-      <path d="M16 2L4 8v8c0 8.4 5.12 16.24 12 18 6.88-1.76 12-9.6 12-18V8L16 2z" fill="#0F172A" />
-      <circle cx="16" cy="13" r="3" fill="#22D3EE" />
-      <path d="M14 15.5L13 22h6l-1-6.5" fill="#22D3EE" opacity="0.7" />
+      <rect width="32" height="32" rx="8" fill="#1B1440" /><path d="M8 6h16a2 2 0 0 1 2 2v5.5a2.5 2.5 0 0 0 0 5V24a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-5.5a2.5 2.5 0 0 0 0-5V8a2 2 0 0 1 2-2Z" fill="#fff" /><rect x="10" y="8.5" width="5" height="5" rx="1.3" fill="#1B1440" /><rect x="11.7" y="10.2" width="1.6" height="1.6" rx=".4" fill="#fff" /><rect x="17" y="8.5" width="5" height="5" rx="1.3" fill="#1B1440" /><rect x="18.7" y="10.2" width="1.6" height="1.6" rx=".4" fill="#fff" /><rect x="10" y="18.5" width="5" height="5" rx="1.3" fill="#1B1440" /><rect x="11.7" y="20.2" width="1.6" height="1.6" rx=".4" fill="#fff" /><rect x="18.2" y="19.7" width="2.6" height="2.6" rx=".7" fill="#1B1440" />
     </svg>
   );
 }
