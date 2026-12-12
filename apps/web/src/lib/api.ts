@@ -1,4 +1,4 @@
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://api.addrpass.com";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://api.addrpass.com";
 
 type FetchOptions = {
   method?: string;
@@ -107,14 +107,17 @@ export function deleteAddress(token: string, id: string) {
 }
 
 // Shares
+export type ShareScope = "full" | "delivery" | "zone" | "verify";
+
 export type Share = {
   id: string;
   address_id: string;
   token: string;
   access_type: string;
-  pin: string;
-  expires_at: string | null;
-  max_accesses: number | null;
+  scope: ShareScope;
+  has_pin?: boolean;
+  expires_at?: string | null;
+  max_accesses?: number | null;
   access_count: number;
   active: boolean;
   created_at: string;
@@ -123,6 +126,7 @@ export type Share = {
 export type CreateShareInput = {
   address_id: string;
   access_type: "public" | "authenticated";
+  scope?: ShareScope;
   pin?: string;
   expires_at?: string;
   max_accesses?: number;
@@ -165,12 +169,49 @@ export type AccessLog = {
   share_id: string;
   ip: string;
   user_agent: string;
-  country: string;
+  event?: "resolve" | "scan" | "delivered";
+  outcome?: "allowed" | "refused";
+  reason?: string;
+  country?: string;
+  business_name?: string;
+  courier_id?: string;
+  label_reference?: string;
   access_at: string;
 };
 
 export function getAccessLogs(token: string, shareId: string) {
   return apiFetch<AccessLog[]>(`/api/v1/shares/${shareId}/accesses`, { token });
+}
+
+// Public resolution of a pass. The PIN travels in a header, never in the URL.
+export type ResolvedAddress = Partial<Pick<Address, "label" | "line1" | "line2" | "city" | "state" | "post_code" | "country" | "phone">>;
+
+export type ResolveResult =
+  | { status: "resolved"; address: ResolvedAddress; scope: string }
+  | { status: "pin_required" }
+  | { status: "error"; message: string };
+
+export async function resolvePass(shareToken: string, pin?: string): Promise<ResolveResult> {
+  try {
+    const res = await fetch(`${API_URL}/api/v1/resolve/${encodeURIComponent(shareToken)}`, {
+      headers: pin ? { "X-AddrPass-Pin": pin } : undefined,
+    });
+    if (res.status === 403) return { status: "pin_required" };
+    if (res.status === 401) return { status: "error", message: "This pass can be read only by the business it was issued to." };
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      return { status: "error", message: err.error || "This pass cannot be read." };
+    }
+    const data = await res.json();
+    return { status: "resolved", address: data.address, scope: data.scope };
+  } catch {
+    return { status: "error", message: "The server could not be reached." };
+  }
+}
+
+export function passURL(shareToken: string) {
+  const origin = typeof window === "undefined" ? "https://addrpass.com" : window.location.origin;
+  return `${origin}/resolve/?t=${encodeURIComponent(shareToken)}`;
 }
 
 // QR Code URL

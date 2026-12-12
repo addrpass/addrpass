@@ -1,165 +1,240 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useAuth } from "@/lib/auth";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Spinner } from "@/components/AuthCard";
+import { Mark } from "@/components/Logo";
 import * as api from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
-function AddressForm({ onCreated }: { onCreated: () => void }) {
+const EMPTY = { label: "", line1: "", line2: "", city: "", state: "", post_code: "", country: "", phone: "" };
+const SCOPE_NAME: Record<string, string> = { full: "Full", delivery: "Delivery", zone: "Zone", verify: "Verify" };
+const fmt = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+function passStatus(s: api.Share): { text: string; cls: string } {
+  if (!s.active) return { text: "Revoked", cls: "status-idle" };
+  if (s.expires_at && new Date(s.expires_at) < new Date()) return { text: "Expired", cls: "status-idle" };
+  if (s.max_accesses != null && s.access_count >= s.max_accesses) return { text: "Used up", cls: "status-warn" };
+  return { text: "Active", cls: "status-live" };
+}
+
+/** Native dialog: focus trap, Escape and backdrop come from the browser. */
+function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+  }, []);
+  return (
+    <dialog ref={ref} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()} aria-labelledby="dlg-h" className="m-auto w-[min(480px,calc(100vw-24px))] rounded-2xl border border-line p-0 text-ink backdrop:bg-ink/40">
+      <div className="flex flex-col gap-4 p-6">
+        <div className="flex items-start justify-between gap-4">
+          <h2 id="dlg-h" className="text-xl font-extrabold">{title}</h2>
+          <button type="button" onClick={onClose} aria-label="Close" className="-m-2 flex h-11 w-11 items-center justify-center rounded-lg text-fg-2 hover:bg-bg-2">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+function AddressDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const { token } = useAuth();
-  const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [form, setForm] = useState({ label: "", line1: "", line2: "", city: "", state: "", post_code: "", country: "", phone: "" });
+  const [form, setForm] = useState(EMPTY);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const set = (k: keyof typeof EMPTY) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value });
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!token) return;
-    setLoading(true);
+    setBusy(true);
+    setError("");
     try {
       await api.createAddress(token, form);
-      setForm({ label: "", line1: "", line2: "", city: "", state: "", post_code: "", country: "", phone: "" });
-      setOpen(false);
-      onCreated();
-    } finally {
-      setLoading(false);
+      onSaved();
+      onClose();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "The address could not be saved.");
+      setBusy(false);
     }
   };
 
-  if (!open) {
-    return (
-      <button onClick={() => setOpen(true)} className="btn-primary rounded-lg px-4 py-2 text-sm font-semibold text-white">
-        + New Address
-      </button>
-    );
-  }
-
   return (
-    <form onSubmit={handleSubmit} className="bg-white border border-[#E5E7EB] rounded-xl p-5 space-y-3">
-      <div className="grid grid-cols-2 gap-3">
-        <input placeholder="Label (e.g. Home)" value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} className="col-span-2 rounded-lg border border-[#E5E7EB] px-3 py-2 text-sm outline-none focus:border-[#0D9488]" />
-        <input required placeholder="Address line 1 *" value={form.line1} onChange={(e) => setForm({ ...form, line1: e.target.value })} className="col-span-2 rounded-lg border border-[#E5E7EB] px-3 py-2 text-sm outline-none focus:border-[#0D9488]" />
-        <input placeholder="Address line 2" value={form.line2} onChange={(e) => setForm({ ...form, line2: e.target.value })} className="col-span-2 rounded-lg border border-[#E5E7EB] px-3 py-2 text-sm outline-none focus:border-[#0D9488]" />
-        <input required placeholder="City *" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className="rounded-lg border border-[#E5E7EB] px-3 py-2 text-sm outline-none focus:border-[#0D9488]" />
-        <input placeholder="State / Region" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} className="rounded-lg border border-[#E5E7EB] px-3 py-2 text-sm outline-none focus:border-[#0D9488]" />
-        <input required placeholder="Post code *" value={form.post_code} onChange={(e) => setForm({ ...form, post_code: e.target.value })} className="rounded-lg border border-[#E5E7EB] px-3 py-2 text-sm outline-none focus:border-[#0D9488]" />
-        <input required placeholder="Country (e.g. TR) *" value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} className="rounded-lg border border-[#E5E7EB] px-3 py-2 text-sm outline-none focus:border-[#0D9488]" />
-        <input placeholder="Phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className="col-span-2 rounded-lg border border-[#E5E7EB] px-3 py-2 text-sm outline-none focus:border-[#0D9488]" />
-      </div>
-      <div className="flex gap-2">
-        <button type="submit" disabled={loading} className="btn-primary rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
-          {loading ? "Saving..." : "Save Address"}
-        </button>
-        <button type="button" onClick={() => setOpen(false)} className="rounded-lg px-4 py-2 text-sm text-[#6B7280] border border-[#E5E7EB] hover:bg-gray-50">
-          Cancel
-        </button>
-      </div>
-    </form>
+    <Dialog title="New address" onClose={onClose}>
+      <form onSubmit={submit} className="grid grid-cols-2 gap-3">
+        {error && <p role="alert" className="notice-err col-span-2">{error}</p>}
+        <label className="field col-span-2">Label<input className="input" placeholder="Home" value={form.label} onChange={set("label")} /></label>
+        <label className="field col-span-2">Address line 1<input className="input" required autoComplete="address-line1" value={form.line1} onChange={set("line1")} /></label>
+        <label className="field col-span-2">Address line 2 (optional)<input className="input" autoComplete="address-line2" value={form.line2} onChange={set("line2")} /></label>
+        <label className="field">Postcode<input className="input" required autoComplete="postal-code" value={form.post_code} onChange={set("post_code")} /></label>
+        <label className="field">City<input className="input" required autoComplete="address-level2" value={form.city} onChange={set("city")} /></label>
+        <label className="field">State or region (optional)<input className="input" autoComplete="address-level1" value={form.state} onChange={set("state")} /></label>
+        <label className="field">Country code<input className="input uppercase" required maxLength={2} placeholder="NL" autoComplete="country" value={form.country} onChange={set("country")} /></label>
+        <label className="field col-span-2">Phone (optional)<input className="input" type="tel" autoComplete="tel" value={form.phone} onChange={set("phone")} /></label>
+        <p className="col-span-2 text-[13px] text-fg-3">The address is encrypted before it is stored.</p>
+        <button type="submit" className="btn col-span-2" disabled={busy}>{busy ? "Saving…" : "Save address"}</button>
+      </form>
+    </Dialog>
   );
 }
 
-function ShareModal({ address, onClose, onCreated }: { address: api.Address; onClose: () => void; onCreated: () => void }) {
+function PassDialog({ addresses, initial, onClose, onCreated }: { addresses: api.Address[]; initial: string; onClose: () => void; onCreated: (s: api.Share) => void }) {
   const { token } = useAuth();
-  const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<api.CreateShareResponse | null>(null);
+  const [addressId, setAddressId] = useState(initial);
+  const [scope, setScope] = useState<api.ShareScope>("delivery");
+  const [days, setDays] = useState("14");
+  const [max, setMax] = useState("");
   const [pin, setPin] = useState("");
-  const [maxAccesses, setMaxAccesses] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
-  const handleCreate = async () => {
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!token) return;
-    setLoading(true);
+    setBusy(true);
+    setError("");
     try {
-      const data: api.CreateShareInput = { address_id: address.id, access_type: "public" };
-      if (pin) data.pin = pin;
-      if (maxAccesses) data.max_accesses = parseInt(maxAccesses);
-      const resp = await api.createShare(token, data);
-      setResult(resp);
-      onCreated();
-    } finally {
-      setLoading(false);
+      const input: api.CreateShareInput = { address_id: addressId, access_type: "public", scope };
+      if (days) input.expires_at = new Date(Date.now() + Number(days) * 86400000).toISOString();
+      if (max) input.max_accesses = Number(max);
+      if (pin) input.pin = pin;
+      const resp = await api.createShare(token, input);
+      onCreated(resp.share);
+      onClose();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "The pass could not be created.");
+      setBusy(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm" onClick={onClose}>
-      <div className="bg-white rounded-2xl p-6 w-full max-w-md mx-4 shadow-xl" onClick={(e) => e.stopPropagation()}>
-        <h3 className="text-lg font-bold mb-1">Share: {address.label || address.line1}</h3>
-        <p className="text-sm text-[#6B7280] mb-4">{address.line1}, {address.city}, {address.country}</p>
-
-        {!result ? (
-          <div className="space-y-3">
-            <div>
-              <label className="block text-xs font-medium text-[#6B7280] mb-1">PIN (optional)</label>
-              <input placeholder="e.g. 1234" value={pin} onChange={(e) => setPin(e.target.value)} className="w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-sm outline-none focus:border-[#0D9488]" />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#6B7280] mb-1">Max accesses (optional)</label>
-              <input type="number" min="1" placeholder="Unlimited" value={maxAccesses} onChange={(e) => setMaxAccesses(e.target.value)} className="w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-sm outline-none focus:border-[#0D9488]" />
-            </div>
-            <div className="flex gap-2">
-              <button onClick={handleCreate} disabled={loading} className="btn-primary rounded-lg px-4 py-2 text-sm font-semibold text-white flex-1 disabled:opacity-50">
-                {loading ? "Creating..." : "Create Share"}
-              </button>
-              <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm text-[#6B7280] border border-[#E5E7EB]">Cancel</button>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-[#6B7280] mb-1">Share URL</label>
-              <div className="flex gap-2">
-                <input readOnly value={result.url} className="flex-1 rounded-lg border border-[#E5E7EB] bg-gray-50 px-3 py-2 text-sm" />
-                <button onClick={() => navigator.clipboard.writeText(result.url)} className="rounded-lg px-3 py-2 text-sm border border-[#E5E7EB] hover:bg-gray-50">Copy</button>
-              </div>
-            </div>
-            <div className="text-center">
-              <p className="text-xs text-[#6B7280] mb-2">QR Code</p>
-              <img src={api.getQRCodeURL(result.share.token)} alt="QR Code" className="w-48 h-48 mx-auto rounded-lg border border-[#E5E7EB]" />
-            </div>
-            <button onClick={onClose} className="w-full rounded-lg px-4 py-2 text-sm font-semibold border border-[#E5E7EB] hover:bg-gray-50">Done</button>
-          </div>
-        )}
-      </div>
-    </div>
+    <Dialog title="New pass" onClose={onClose}>
+      <form onSubmit={submit} className="grid grid-cols-2 gap-3">
+        {error && <p role="alert" className="notice-err col-span-2">{error}</p>}
+        <label className="field col-span-2">
+          Address
+          <select className="input" value={addressId} onChange={(e) => setAddressId(e.target.value)}>
+            {addresses.map((a) => <option key={a.id} value={a.id}>{a.label || a.line1}</option>)}
+          </select>
+        </label>
+        <label className="field col-span-2">
+          Scope
+          <select className="input" value={scope} onChange={(e) => setScope(e.target.value as api.ShareScope)}>
+            <option value="full">Full: address and phone</option>
+            <option value="delivery">Delivery: address, no phone</option>
+            <option value="zone">Zone: city, postcode, country</option>
+            <option value="verify">Verify: country only</option>
+          </select>
+        </label>
+        <label className="field">
+          Expires
+          <select className="input" value={days} onChange={(e) => setDays(e.target.value)}>
+            <option value="1">In 1 day</option>
+            <option value="7">In 7 days</option>
+            <option value="14">In 14 days</option>
+            <option value="30">In 30 days</option>
+            <option value="">Never</option>
+          </select>
+        </label>
+        <label className="field">Access limit (optional)<input className="input" type="number" min={1} placeholder="No limit" value={max} onChange={(e) => setMax(e.target.value)} /></label>
+        <label className="field col-span-2">PIN (optional)<input className="input font-mono" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value)} /></label>
+        <button type="submit" className="btn col-span-2" disabled={busy || !addressId}>{busy ? "Creating…" : "Create pass"}</button>
+      </form>
+    </Dialog>
   );
 }
 
-function AccessLogsModal({ share, onClose }: { share: api.Share; onClose: () => void }) {
+function PassDetail({ share, address, onRevoke }: { share: api.Share; address?: api.Address; onRevoke: () => void }) {
   const { token } = useAuth();
-  const [logs, setLogs] = useState<api.AccessLog[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [logs, setLogs] = useState<api.AccessLog[] | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const url = api.passURL(share.token);
+  const st = passStatus(share);
 
   useEffect(() => {
     if (!token) return;
-    api.getAccessLogs(token, share.id).then(setLogs).finally(() => setLoading(false));
-  }, [token, share.id]);
+    setLogs(null);
+    setConfirming(false);
+    api.getAccessLogs(token, share.id).then(setLogs).catch(() => setLogs([]));
+  }, [token, share.id, share.access_count]);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* the link stays selectable */
+    }
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm" onClick={onClose}>
-      <div className="bg-white rounded-2xl p-6 w-full max-w-lg mx-4 shadow-xl max-h-[80vh] overflow-auto" onClick={(e) => e.stopPropagation()}>
-        <h3 className="text-lg font-bold mb-1">Access Logs</h3>
-        <p className="text-sm text-[#6B7280] mb-4">Token: {share.token.slice(0, 12)}... ({share.access_count} accesses)</p>
-
-        {loading ? (
-          <p className="text-sm text-[#6B7280]">Loading...</p>
-        ) : logs.length === 0 ? (
-          <p className="text-sm text-[#6B7280]">No accesses yet.</p>
-        ) : (
-          <div className="space-y-2">
-            {logs.map((log) => (
-              <div key={log.id} className="border border-[#E5E7EB] rounded-lg p-3 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-[#374151] font-mono">{log.ip}</span>
-                  <span className="text-[#6B7280]">{new Date(log.access_at).toLocaleString()}</span>
-                </div>
-                <p className="text-xs text-[#9CA3AF] mt-1 truncate">{log.user_agent}</p>
-              </div>
-            ))}
-          </div>
-        )}
-        <button onClick={onClose} className="w-full mt-4 rounded-lg px-4 py-2 text-sm font-semibold border border-[#E5E7EB] hover:bg-gray-50">Close</button>
+    <aside aria-label="Pass detail" className="panel flex flex-col gap-4 p-5">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-lg font-extrabold">{address?.label || address?.line1 || "Pass"}</h2>
+        <span className={`status ${st.cls}`}>{st.text}</span>
       </div>
-    </div>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={api.getQRCodeURL(share.token)} alt="QR code of this pass" width={168} height={168} className="self-center rounded-xl border border-line p-2" />
+      <div className="flex gap-2">
+        <input readOnly aria-label="Pass link" value={url} onFocus={(e) => e.target.select()} className="input min-w-0 flex-1 font-mono !text-[12.5px]" />
+        <button type="button" className="btn btn-quiet" onClick={copy}>{copied ? "Copied" : "Copy"}</button>
+      </div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+        {[
+          ["Scope", SCOPE_NAME[share.scope] ?? share.scope],
+          ["PIN", share.has_pin ? "Required" : "None"],
+          ["Expires", share.expires_at ? fmt(share.expires_at) : "Never"],
+          ["Accesses", share.max_accesses != null ? `${share.access_count} of ${share.max_accesses}` : String(share.access_count)],
+        ].map(([k, v]) => (
+          <div key={k}><dt className="text-fg-3">{k}</dt><dd className="font-bold">{v}</dd></div>
+        ))}
+      </dl>
+      <div>
+        <h3 className="label mb-2 text-fg-3">Access log</h3>
+        {logs === null ? (
+          <p className="text-sm text-fg-3">Loading…</p>
+        ) : logs.length === 0 ? (
+          <p className="text-sm text-fg-2">No access yet.</p>
+        ) : (
+          <ul className="flex max-h-56 flex-col overflow-y-auto text-sm">
+            {logs.map((l) => (
+              <li key={l.id} className="flex items-center justify-between gap-3 border-b border-line-2 py-2 last:border-b-0">
+                <span className="min-w-0">
+                  <span className="block truncate font-semibold">
+                    {l.business_name || l.ip || "Unknown"}
+                    {l.courier_id ? ` · courier ${l.courier_id}` : ""}
+                  </span>
+                  <span className="block text-[12.5px] text-fg-3">
+                    {l.event === "scan" ? "Scan at the door" : l.event === "delivered" ? "Marked delivered" : "Read"}
+                    {l.outcome === "refused" ? ` · refused${l.reason ? `: ${l.reason}` : ""}` : ""}
+                  </span>
+                </span>
+                {l.outcome === "refused" && <span className="status status-warn">Refused</span>}
+                <time dateTime={l.access_at} className="flex-none font-mono text-[12.5px] text-fg-3">{fmt(l.access_at)}</time>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {share.active &&
+        (confirming ? (
+          <div className="flex flex-col gap-2 rounded-xl bg-err-bg p-3">
+            <p className="text-sm font-semibold text-err">Revoke this pass? Everyone holding it loses access. This cannot be undone.</p>
+            <div className="flex gap-2">
+              <button type="button" className="btn btn-quiet flex-1" onClick={() => setConfirming(false)}>Keep</button>
+              <button type="button" className="btn flex-1 !bg-err" onClick={onRevoke}>Revoke</button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className="btn btn-danger" onClick={() => setConfirming(true)}>Revoke pass</button>
+        ))}
+    </aside>
   );
 }
 
@@ -168,138 +243,177 @@ export default function DashboardPage() {
   const router = useRouter();
   const [addresses, setAddresses] = useState<api.Address[]>([]);
   const [shares, setShares] = useState<api.Share[]>([]);
-  const [sharingAddress, setSharingAddress] = useState<api.Address | null>(null);
-  const [viewingLogs, setViewingLogs] = useState<api.Share | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<null | "address" | { pass: string }>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
 
-  const loadData = useCallback(async () => {
+  const load = useCallback(async () => {
     if (!token) return;
-    const [addrs, shrs] = await Promise.all([
-      api.listAddresses(token),
-      api.listShares(token),
-    ]);
-    setAddresses(addrs);
-    setShares(shrs);
+    try {
+      const [a, s] = await Promise.all([api.listAddresses(token), api.listShares(token)]);
+      setAddresses(a ?? []);
+      setShares(s ?? []);
+      setError("");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "The dashboard could not be loaded.");
+    } finally {
+      setLoading(false);
+    }
   }, [token]);
 
   useEffect(() => {
-    if (!authLoading && !user) {
+    if (authLoading) return;
+    if (!user) {
       router.push("/login");
+      return;
     }
-  }, [authLoading, user, router]);
+    load();
+  }, [authLoading, user, router, load]);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  if (authLoading || !user) return <div className="min-h-screen bg-bg"><Spinner label="Loading…" /></div>;
 
-  if (authLoading || !user) return null;
+  const byId = new Map(addresses.map((a) => [a.id, a]));
+  const current = shares.find((s) => s.id === selected) ?? null;
 
-  const handleDelete = async (id: string) => {
-    if (!token || !confirm("Delete this address? All shares will be removed too.")) return;
-    await api.deleteAddress(token, id);
-    loadData();
-  };
-
-  const handleRevoke = async (id: string) => {
+  const revoke = async (id: string) => {
     if (!token) return;
-    await api.revokeShare(token, id);
-    loadData();
+    try {
+      await api.revokeShare(token, id);
+      await load();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "The pass could not be revoked.");
+    }
+  };
+  const removeAddress = async (id: string) => {
+    if (!token) return;
+    try {
+      await api.deleteAddress(token, id);
+      setRemoving(null);
+      await load();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "The address could not be deleted.");
+    }
   };
 
   return (
-    <div className="min-h-screen bg-[#FAFBFC]">
-      {/* Header */}
-      <header className="sticky top-0 z-40 backdrop-blur-md bg-[#FAFBFC]/80 border-b border-[#E5E7EB]">
-        <div className="mx-auto max-w-5xl px-6 py-3 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-md bg-gradient-to-br from-teal-500 to-teal-700 flex items-center justify-center">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-              </svg>
-            </div>
-            <span className="text-base font-bold">AddrPass</span>
-          </Link>
-          <div className="flex items-center gap-4">
-            <span className="text-sm text-[#6B7280]">{user.email}</span>
-            <button onClick={logout} className="text-sm text-[#6B7280] hover:text-red-600">Sign out</button>
-          </div>
-        </div>
+    <div className="min-h-screen bg-bg text-[15px]">
+      <header className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-line bg-white px-4 py-2.5 sm:px-6">
+        <Link href="/" className="flex items-center gap-2.5 font-extrabold"><Mark size={24} />AddrPass</Link>
+        <span className="flex-1" />
+        <span className="hidden text-sm text-fg-2 sm:block">{user.email}</span>
+        <button type="button" className="btn btn-quiet !min-h-11 !text-sm" onClick={() => { logout(); router.push("/"); }}>Sign out</button>
       </header>
 
-      <main className="mx-auto max-w-5xl px-6 py-8">
-        {/* Addresses */}
-        <div className="flex items-center justify-between mb-6">
-          <h2 className="text-xl font-bold">Addresses</h2>
-          <AddressForm onCreated={loadData} />
-        </div>
+      <main className="mx-auto flex max-w-[1180px] flex-col gap-8 px-4 py-8 sm:px-6">
+        {error && <p role="alert" className="notice-err">{error}</p>}
 
-        {addresses.length === 0 ? (
-          <div className="text-center py-12 border border-dashed border-[#E5E7EB] rounded-xl">
-            <p className="text-[#6B7280]">No addresses yet. Add your first one.</p>
+        <section aria-labelledby="addr-h" className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-3">
+            <h1 id="addr-h" className="text-xl font-extrabold">Addresses</h1>
+            <button type="button" className="btn" onClick={() => setDialog("address")}>New address</button>
           </div>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2">
-            {addresses.map((addr) => (
-              <div key={addr.id} className="bg-white border border-[#E5E7EB] rounded-xl p-5 hover:border-[#0D9488] transition-colors">
-                <div className="flex items-start justify-between">
+          {loading ? (
+            <Spinner label="Loading addresses…" />
+          ) : addresses.length === 0 ? (
+            <div className="panel flex flex-col items-start gap-3 p-6">
+              <p className="font-bold">No address stored yet.</p>
+              <p className="text-fg-2">Add one address. Then issue a pass for each party that needs it.</p>
+              <button type="button" className="btn" onClick={() => setDialog("address")}>Add an address</button>
+            </div>
+          ) : (
+            <ul className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(260px,1fr))]">
+              {addresses.map((a) => (
+                <li key={a.id} className="panel flex flex-col gap-3 p-4">
                   <div>
-                    {addr.label && <span className="inline-block text-xs font-medium text-teal-700 bg-teal-50 rounded-full px-2.5 py-0.5 mb-2">{addr.label}</span>}
-                    <p className="font-medium text-sm">{addr.line1}</p>
-                    {addr.line2 && <p className="text-sm text-[#6B7280]">{addr.line2}</p>}
-                    <p className="text-sm text-[#6B7280]">{addr.city}{addr.state ? `, ${addr.state}` : ""} {addr.post_code}</p>
-                    <p className="text-sm text-[#6B7280]">{addr.country}</p>
-                    {addr.phone && <p className="text-xs text-[#9CA3AF] mt-1">{addr.phone}</p>}
+                    <p className="font-extrabold">{a.label || "Address"}</p>
+                    <p className="text-sm text-fg-2">{[a.line1, a.line2].filter(Boolean).join(", ")}</p>
+                    <p className="text-sm text-fg-2">{[a.post_code, a.city, a.country].filter(Boolean).join(" ")}</p>
                   </div>
+                  {removing === a.id ? (
+                    <div className="flex flex-col gap-2 rounded-xl bg-err-bg p-3">
+                      <p className="text-sm font-semibold text-err">Delete this address and its passes?</p>
+                      <div className="flex gap-2">
+                        <button type="button" className="btn btn-quiet flex-1" onClick={() => setRemoving(null)}>Keep</button>
+                        <button type="button" className="btn flex-1 !bg-err" onClick={() => removeAddress(a.id)}>Delete</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-auto flex gap-2">
+                      <button type="button" className="btn flex-1" onClick={() => setDialog({ pass: a.id })}>New pass</button>
+                      <button type="button" className="btn btn-quiet" onClick={() => setRemoving(a.id)} aria-label={`Delete ${a.label || a.line1}`}>Delete</button>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {addresses.length > 0 && (
+          <section aria-labelledby="pass-h" className="flex flex-col gap-3">
+            <h2 id="pass-h" className="text-xl font-extrabold">Passes</h2>
+            {shares.length === 0 ? (
+              <div className="panel p-6 text-fg-2">No pass issued yet. A pass is a link or QR code that reveals only what its scope allows.</div>
+            ) : (
+              <div className="flex flex-wrap items-start gap-4">
+                <div className="panel min-w-0 flex-[2_1_520px] overflow-x-auto">
+                  <table className="t min-w-[560px] text-sm">
+                    <thead>
+                      <tr>
+                        <th scope="col" className="w-[30%]">Address</th>
+                        <th scope="col" className="w-[16%]">Scope</th>
+                        <th scope="col" className="w-[18%]">Status</th>
+                        <th scope="col" className="w-[16%]">Accesses</th>
+                        <th scope="col" className="w-[20%]">Created</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shares.map((s) => {
+                        const st = passStatus(s);
+                        const a = byId.get(s.address_id);
+                        return (
+                          <tr key={s.id} className={selected === s.id ? "bg-surface-2" : ""}>
+                            <th scope="row">
+                              <button type="button" className="min-h-11 text-left font-extrabold underline decoration-line underline-offset-4 hover:decoration-ink" aria-pressed={selected === s.id} onClick={() => setSelected(s.id)}>
+                                {a?.label || a?.line1 || "Address"}
+                              </button>
+                            </th>
+                            <td className="!align-middle">{SCOPE_NAME[s.scope] ?? s.scope}</td>
+                            <td className="!align-middle"><span className={`status ${st.cls}`}>{st.text}</span></td>
+                            <td className="!align-middle font-mono">{s.max_accesses != null ? `${s.access_count}/${s.max_accesses}` : s.access_count}</td>
+                            <td className="!align-middle text-fg-2">{fmt(s.created_at)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
-                <div className="flex gap-2 mt-4 border-t border-[#E5E7EB] pt-3">
-                  <button onClick={() => setSharingAddress(addr)} className="text-xs font-medium text-teal-600 hover:underline">Share</button>
-                  <button onClick={() => handleDelete(addr.id)} className="text-xs font-medium text-red-500 hover:underline">Delete</button>
+                <div className="min-w-0 flex-[1_1_300px]">
+                  {current ? (
+                    <PassDetail share={current} address={byId.get(current.address_id)} onRevoke={() => revoke(current.id)} />
+                  ) : (
+                    <div className="panel p-6 text-fg-2">Select a pass to see its link, QR code and access log.</div>
+                  )}
                 </div>
               </div>
-            ))}
-          </div>
-        )}
-
-        {/* Shares */}
-        {shares.length > 0 && (
-          <>
-            <h2 className="text-xl font-bold mt-12 mb-6">Active Shares</h2>
-            <div className="space-y-3">
-              {shares.map((share) => {
-                const addr = addresses.find((a) => a.id === share.address_id);
-                return (
-                  <div key={share.id} className={`bg-white border rounded-xl p-4 flex items-center justify-between ${share.active ? "border-[#E5E7EB]" : "border-red-200 bg-red-50/30"}`}>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-sm">{share.token.slice(0, 16)}...</span>
-                        {!share.active && <span className="text-xs text-red-600 font-medium">Revoked</span>}
-                        {share.pin && <span className="text-xs text-violet-600 font-medium">PIN</span>}
-                      </div>
-                      <p className="text-xs text-[#6B7280] mt-1">
-                        {addr?.label || addr?.line1 || "Unknown"} — {share.access_count} accesses
-                        {share.max_accesses ? ` / ${share.max_accesses} max` : ""}
-                      </p>
-                    </div>
-                    <div className="flex gap-2">
-                      <button onClick={() => setViewingLogs(share)} className="text-xs font-medium text-teal-600 hover:underline">Logs</button>
-                      {share.active && (
-                        <button onClick={() => handleRevoke(share.id)} className="text-xs font-medium text-red-500 hover:underline">Revoke</button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </>
+            )}
+          </section>
         )}
       </main>
 
-      {/* Modals */}
-      {sharingAddress && (
-        <ShareModal address={sharingAddress} onClose={() => setSharingAddress(null)} onCreated={loadData} />
-      )}
-      {viewingLogs && (
-        <AccessLogsModal share={viewingLogs} onClose={() => setViewingLogs(null)} />
+      {dialog === "address" && <AddressDialog onClose={() => setDialog(null)} onSaved={load} />}
+      {dialog && typeof dialog === "object" && (
+        <PassDialog
+          addresses={addresses}
+          initial={dialog.pass}
+          onClose={() => setDialog(null)}
+          onCreated={(s) => {
+            setSelected(s.id);
+            load();
+          }}
+        />
       )}
     </div>
   );
