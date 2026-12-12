@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useAuth } from "@/lib/auth";
 import { Mark } from "./Logo";
 
 const LINKS = [
@@ -15,6 +16,10 @@ const LINKS = [
 
 export default function MarketingNav() {
   const [open, setOpen] = useState(false);
+  const { user, loading } = useAuth();
+  // Until the session is known, show neither link, so a signed-in visitor
+  // never sees "Sign in" flash by.
+  const account = loading ? null : user ? { href: "/dashboard", label: "Dashboard" } : { href: "/login", label: "Sign in" };
   return (
     <nav aria-label="Main" className="glass sticky top-2 z-40 rounded-2xl px-3 py-2">
       <div className="flex items-center gap-x-6 gap-y-2">
@@ -30,10 +35,12 @@ export default function MarketingNav() {
           ))}
         </div>
         <span className="flex-1 lg:hidden" />
-        <Link href="/login" className="hidden px-2 py-2.5 text-[14.5px] font-semibold text-ink-2 hover:text-deep sm:block">
-          Sign in
-        </Link>
-        <Link href="/register" className="btn !min-h-11 whitespace-nowrap !rounded-lg !text-sm">
+        {account && (
+          <Link href={account.href} className="hidden px-2 py-2.5 text-[14.5px] font-semibold text-ink-2 hover:text-deep sm:block">
+            {account.label}
+          </Link>
+        )}
+        <Link href={user ? "/dashboard" : "/register"} className="btn !min-h-11 whitespace-nowrap !rounded-lg !text-sm">
           Create a pass
         </Link>
         <button
@@ -51,7 +58,7 @@ export default function MarketingNav() {
       </div>
       {open && (
         <div id="mk-menu" className="mt-2 flex flex-col border-t border-white/70 pt-2 text-[15px] font-semibold lg:hidden">
-          {[...LINKS, { href: "/login", label: "Sign in" }].map((l) => (
+          {[...LINKS, ...(account ? [account] : [])].map((l) => (
             <Link key={l.href} href={l.href} className="rounded-lg px-2 py-3" onClick={() => setOpen(false)}>
               {l.label}
             </Link>

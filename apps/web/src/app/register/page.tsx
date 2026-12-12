@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import AuthCard from "@/components/AuthCard";
+import { useEffect, useState } from "react";
+import AuthCard, { Spinner } from "@/components/AuthCard";
 import { register } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { afterAuthPath } from "@/lib/return";
@@ -14,8 +14,13 @@ export default function RegisterPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const { setAuth } = useAuth();
+  const { user, loading: authLoading, setAuth } = useAuth();
   const router = useRouter();
+
+  // Already signed in: go straight on instead of asking again.
+  useEffect(() => {
+    if (!authLoading && user) router.replace(afterAuthPath(user.email_verified));
+  }, [authLoading, user, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,13 +29,14 @@ export default function RegisterPage() {
     try {
       const resp = await register(email, password, name);
       setAuth(resp.token, resp.user);
-      router.push(afterAuthPath(resp.user.email_verified));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Registration failed.");
     } finally {
       setLoading(false);
     }
   };
+
+  if (authLoading || user) return <div className="min-h-screen bg-bg"><Spinner label="Loading…" /></div>;
 
   return (
     <AuthCard>
