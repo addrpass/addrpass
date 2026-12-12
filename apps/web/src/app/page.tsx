@@ -1,11 +1,12 @@
 import Link from "next/link";
 import FilmSection from "@/components/FilmSection";
+import FilmPlayer from "@/components/film/FilmPlayer";
 import Footer from "@/components/Footer";
 import Landscape from "@/components/Landscape";
 import { Arrow } from "@/components/Logo";
 import MarketingNav from "@/components/MarketingNav";
 import Plans from "@/components/Plans";
-import { AUDIENCES, SCOPES, SPEC, WHO } from "@/lib/content";
+import { AUDIENCES, CHAIN_FILM, SCOPES, SPEC, WHO } from "@/lib/content";
 
 function PassPreview() {
   return (
@@ -113,6 +114,20 @@ export default function Home() {
                 </article>
               ))}
             </div>
+          </section>
+
+          <section id="chain" className="pane" aria-labelledby="chain-h">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+              <h2 id="chain-h" className="h2">Passing a delivery on.</h2>
+              <span className="label text-deep">Film · {CHAIN_FILM.duration} · {CHAIN_FILM.sound}</span>
+            </div>
+            <p className="max-w-[660px] text-ink-2">
+              Retailer to carrier, carrier to partner, courier at the door. Each hand-over is one request, and never for more than the sender holds.
+            </p>
+            <FilmPlayer film="chain" label="AddrPass film: the delivery chain" />
+            <Link href="/how-it-works#chain" className="btn self-start">
+              Read the guide
+            </Link>
           </section>
 
           <section id="who" className="pane" aria-labelledby="who-h">

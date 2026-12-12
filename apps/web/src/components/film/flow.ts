@@ -1,15 +1,13 @@
 // @ts-nocheck
 /*
- * AddrPass explainer film. One imperative timeline: every frame is a pure
- * function of time, synced to a narrated audio track. Ported from the
- * standalone film page; kept imperative on purpose (it draws ~200 nodes per frame).
+ * The film "The flow in one minute" and its five step videos. One imperative
+ * timeline: every frame is a pure function of time, synced to the narration.
+ * Kept imperative on purpose (it draws ~200 nodes per frame). The player around
+ * it is in player.ts.
  */
+import type { Film } from "./player";
 export type FilmTrack = "film" | "s1" | "s2" | "s3" | "s4" | "s5";
-export type FilmHandle = { setTrack(id: FilmTrack, play?: boolean): void; destroy(): void };
-let uid = 0;
 const MARKUP = `
-<div class="tabs" data-f="tabs" role="group" aria-label="Video"></div>
-<div class="frame" data-f="frame"><div data-f="stage">
 <svg data-f="world" viewBox="0 0 1920 1080" aria-hidden="true"></svg>
 <div class="abs" style="left:110px;top:56px;width:980px"><div class="lab" data-f="lab"></div><h2 class="hl" data-f="hl"></h2></div>
 <div class="abs glass scr" data-f="scr0"><div class="k">Copies of your address</div><div class="v" style="font-size:96px;line-height:1" data-f="cnt">0</div><div class="s" data-f="cntl">&nbsp;</div></div>
@@ -24,7 +22,6 @@ const MARKUP = `
 <div class="abs fact" data-f="f0" style="left:110px"><i></i><span></span></div>
 <div class="abs fact" data-f="f1" style="left:700px"><i></i><span></span></div>
 <div class="abs fact" data-f="f2" style="left:1290px"><i></i><span></span></div>
-<div class="abs" data-f="sub" aria-live="off"><span data-f="subt"></span></div>
 <div class="abs glass" data-f="end">
 <div style="display:flex;align-items:center;gap:22px"><svg width="84" height="84" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#1B1440"/><circle cx="16" cy="13" r="4.2" fill="#fff"/><path d="M14 15.5L12.6 24h6.8L18 15.5Z" fill="#fff"/><circle cx="16" cy="13" r="1.6" fill="#6C50D0"/></svg><h2>One address. Many passes.</h2></div>
 <div class="cols">
@@ -34,18 +31,8 @@ const MARKUP = `
 </div>
 <div class="lab" style="font-size:30px">addrpass.com</div>
 </div>
-</div><button type="button" class="big" data-f="big" aria-label="Play"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 16 16" fill="#fff"><path d="M5 3l8 5-8 5z"></path></svg></button></div>
-<div class="bar"><button type="button" data-f="play" aria-label="Play">Play</button><input type="range" data-f="scrub" min="0" max="69.17" step="0.01" value="0" aria-label="Position"><output data-f="time">0:00 / 1:09</output></div>
-<p class="note" data-f="note"></p>
-<details data-f="tr"><summary>Transcript</summary><ol class="script" data-f="script"></ol></details>
-<audio data-f="audio" preload="none"></audio>
 `;
-export function mountFilm(root: HTMLElement, opts: { track?: FilmTrack; tabs?: boolean; transcript?: boolean } = {}): FilmHandle {
-const U = "-f" + ++uid;
-let dead = false;
-root.innerHTML = MARKUP;
-
-const $=(i)=>root.querySelector('[data-f="'+i+'"]'),cl=(v)=>Math.max(0,Math.min(1,v)),seg=(p,a,b)=>cl((p-a)/(b-a)),eo=(x)=>1-Math.pow(1-x,3),eio=(x)=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2,lerp=(a,b,e)=>a+(b-a)*e;
+const cl=(v)=>Math.max(0,Math.min(1,v)),seg=(p,a,b)=>cl((p-a)/(b-a)),eo=(x)=>1-Math.pow(1-x,3),eio=(x)=>x<.5?4*x*x*x:1-Math.pow(-2*x+2,3)/2,lerp=(a,b,e)=>a+(b-a)*e;
 /* ---------- story: seven scenes; scenes 1 to 5 are also the step videos ---------- */
 const SCENES=[
 {lab:"The problem",hl:"One order. Four copies of your address.",vo:"Every online order copies your home address. To the shop. To the warehouse. To the label on the box. To the driver's phone."},
@@ -64,21 +51,12 @@ const SCENES=[
 const CUES={"film": [0.0, 10.56, 18.28, 25.4, 31.87, 42.52, 51.45, 69.17], "s1": 16.11, "s2": 15.83, "s3": 17.83, "s4": 18.38, "s5": 14.62};
 const AUDIO={"film": "/film/film.mp3", "s1": "/film/s1.mp3", "s2": "/film/s2.mp3", "s3": "/film/s3.mp3", "s4": "/film/s4.mp3", "s5": "/film/s5.mp3"};
 const TIMED={"film": [[0.35, "Every online order copies your home address."], [3.72, "To the shop."], [5.07, "To the warehouse."], [6.57, "To the label on the box."], [8.57, "To the driver's phone."], [10.91, "AddrPass changes one thing."], [12.95, "You share a token, not an address."], [15.54, "The address stays encrypted in your vault."], [18.63, "The retailer receives the token and stores nothing else."], [21.74, "No address in its database."], [23.72, "Nothing to leak."], [25.75, "The carrier receives only a delivery zone."], [28.07, "The label carries a code."], [29.65, "No name."], [30.46, "No street."], [32.22, "The courier scans the code in the delivery app."], [35.31, "The address appears for this delivery only, inside the delivery window."], [39.88, "Every scan is recorded."], [42.87, "After delivery, the token expires."], [45.58, "The address is gone from every system."], [47.99, "You can also revoke it yourself, at any time."], [51.8, "People keep their privacy."], [54.1, "Retailers hold no address to protect."], [56.99, "Carriers print clean labels and keep a record of every delivery."], [61.44, "AddrPass."], [62.89, "One address."], [64.87, "Many passes."]], "s1": [[0.3, "Add your address once."], [2.27, "AddrPass encrypts it before it is stored."], [4.87, "Then create a pass."], [6.54, "Choose what it reveals, how long it lasts, and how many times it can be read."], [12.29, "Share it as a link or a QR code."]], "s2": [[0.3, "At checkout, the customer approves a request."], [3.5, "The retailer receives a token and keeps it with the order."], [6.87, "It holds no street, no postcode and no phone number."], [11.03, "A breach of its database exposes no addresses."]], "s3": [[0.3, "The retailer passes the token to its carrier."], [3.4, "The carrier can read one thing: the delivery zone, enough to sort and route."], [9.8, "The label shows a code and the zone."], [12.71, "Anyone who sees the parcel sees no name and no street."]], "s4": [[0.3, "On the route, the courier scans the label in the delivery app."], [4.65, "The full address appears for that courier, for that parcel, inside the delivery window."], [10.83, "Each scan is logged with its time."], [13.84, "The record protects the customer and the courier in a dispute."]], "s5": [[0.3, "When the parcel is delivered, the token expires."], [3.79, "The retailer, the carrier and the courier can no longer read the address."], [8.54, "The owner sees every access in one log, and can revoke any pass early."]]};
-const TRACKS=[{id:"film",name:"Film",hash:"film"}].concat([1,2,3,4,5].map((k)=>({id:"s"+k,name:k+" · "+SCENES[k].lab.split("· ")[1],hash:"step-"+k,step:k})));
-let TR=TRACKS[0],L=64,CAPS=[];
-const words=(s)=>s.split(/\s+/).length;
-function caps(text,a,b){const ss=text.match(/[^.!?]+[.!?]+/g).map((s)=>s.trim()),tot=ss.reduce((n,s)=>n+words(s)+1.2,0);let t=a;return ss.map((s)=>{const d=(b-a)*(words(s)+1.2)/tot,r=[t,s];t+=d;return r;});}
-function setTrack(tr){TR=tr;CAPS=[];
- L=tr.step?CUES[tr.id]:CUES.film[7];CAPS=TIMED[tr.id];
- $("scrub").max=L;
- root.querySelectorAll('[data-f="tabs"] button').forEach((b)=>b.setAttribute("aria-pressed",b.dataset.id===tr.id));
- $("script").innerHTML=CAPS.map(([s,x])=>`<li><button type="button" data-t="${s}"><span>${fmt(s)}</span>${x}</button></li>`).join("");
- root.querySelectorAll(".script button").forEach((b)=>b.addEventListener("click",()=>seek(Math.max(0,+b.dataset.t))));
- const a=$("audio");a.pause();if(AUDIO[tr.id]){a.src=AUDIO[tr.id];$("note").textContent="";}else{a.removeAttribute("src");$("note").textContent="";}
- const f=tr.step?SCENES[tr.step].facts:[];[0,1,2].forEach((i)=>{$("f"+i).querySelector("span").textContent=f[i]||"";});
-}
+const TRACKS=[{id:"film",name:"Film",length:CUES.film[7],audio:AUDIO.film,captions:TIMED.film}].concat([1,2,3,4,5].map((k)=>({id:"s"+k,name:k+" · "+SCENES[k].lab.split("· ")[1],length:CUES["s"+k],audio:AUDIO["s"+k],captions:TIMED["s"+k]})));
+function build($,U){
+/* step: 0 for the film, 1 to 5 for a step video. L: the length of the track on screen. */
+let step=0,L=CUES.film[7];
 /* story position p: scene index plus progress within it */
-function pos(t){if(TR.step)return TR.step+cl(t/L)*0.98;const c=CUES.film;for(let i=6;i>=0;i--)if(t>=c[i])return i+cl((t-c[i])/(c[i+1]-c[i]))*0.999;return 0;}
+function pos(t){if(step)return step+cl(t/L)*0.98;const c=CUES.film;for(let i=6;i>=0;i--)if(t>=c[i])return i+cl((t-c[i])/(c[i+1]-c[i]))*0.999;return 0;}
 /* ---------- world ---------- */
 const X=[270,760,1230,1690],INK="#1B1440";
 const person=(x,body,cap)=>`<rect x="${x-30}" y="716" width="24" height="86" rx="12" fill="${INK}"/><rect x="${x+6}" y="716" width="24" height="86" rx="12" fill="${INK}"/><rect x="${x-46}" y="606" width="92" height="140" rx="40" fill="${body}"/><circle cx="${x}" cy="566" r="36" fill="#FFE8DA" stroke="${INK}" stroke-width="6"/>${cap?`<path d="M${x-38} 556a38 38 0 0 1 76 0h24v12h-100z" fill="${body}"/>`:""}<circle cx="${x-12}" cy="570" r="4" fill="${INK}"/><circle cx="${x+12}" cy="570" r="4" fill="${INK}"/><path d="M${x-10} 584q10 8 20 0" fill="none" stroke="${INK}" stroke-width="4" stroke-linecap="round"/><rect x="${x+40}" y="640" width="34" height="56" rx="7" fill="#fff" stroke="${INK}" stroke-width="5"/>`;
@@ -109,7 +87,7 @@ let lastScene=-1;
 function render(t){
  const p=pos(t),sc=Math.floor(p),f=p-sc,S=SCENES[sc];
  if(sc!==lastScene){$("lab").textContent=S.lab;$("hl").textContent=S.hl;lastScene=sc;}
- const tin=TR.step?eo(seg(t,0,0.6)):eo(seg(f,0,0.06));O("lab",tin);O("hl",tin,(1-tin)*18);
+ const tin=step?eo(seg(t,0,0.6)):eo(seg(f,0,0.06));O("lab",tin);O("hl",tin,(1-tin)*18);
  /* scene 0: the address is copied */
  const wipe=eo(seg(p,1.0,1.14));
  P($("a0"),lerp(270,128,eio(seg(p,1.14,1.4))),lerp(430,700,eio(seg(p,1.14,1.4))),1-0.6*seg(p,1.14,1.4),eo(seg(p,0.03,0.1))*(1-seg(p,1.36,1.42)));
@@ -141,42 +119,17 @@ function render(t){
  const shown=p>4.56;$("app4").textContent=shown?"Keizersgracht 221-B, Amsterdam":"Scanning…";$("app4s").textContent=shown?"Delivery window 09:00–13:00 · scan recorded":"Point the camera at the label";
  [5.12,5.2,5.28,5.6].forEach((a,i)=>O("lg"+i,eo(seg(p,a,a+0.08))));
  /* facts (step videos) */
- [0,1,2].forEach((i)=>{const e=TR.step?eo(seg(f,0.3+i*0.2,0.38+i*0.2)):0;O("f"+i,e,(1-e)*14);});
+ [0,1,2].forEach((i)=>{const e=step?eo(seg(f,0.3+i*0.2,0.38+i*0.2)):0;O("f"+i,e,(1-e)*14);});
  /* end card */
  const en=eo(seg(p,6.03,6.12));O("end",en,(1-en)*24);[0,1,2].forEach((i)=>{const e=eo(seg(p,6.1+i*0.14,6.2+i*0.14));O("e"+i,e,(1-e)*18);});
  $("world").style.opacity=(1-en*0.5).toFixed(3);
- /* caption */
- let cur=-1;CAPS.forEach(([s],i)=>{if(t>=s-0.05)cur=i;});
- $("subt").textContent=cur<0?"":CAPS[cur][1];$("sub").style.opacity=cur<0||en>0.5&&!TR.step&&t>L-0.2?0:1;
- return cur;
+ /* The end card carries the last words itself. */
+ return en>0.5&&!step&&t>L-0.2;
 }
-/* ---------- player ---------- */
-const audio=$("audio");let playing=false,t0=0,clock0=0,useClock=true;
-function fmt(s){return Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0");}
-const now=()=>useClock?t0+(performance.now()-clock0)/1000:audio.currentTime;
-function ui(t,cur){$("scrub").value=t.toFixed(2);$("time").textContent=fmt(t)+" / "+fmt(L);root.querySelectorAll(".script button").forEach((b,i)=>b.classList.toggle("on",i===cur));}
-function loop(){if(!playing||dead)return;const t=Math.min(now(),L);ui(t,render(t));if(t>=L-0.02){stop();return;}requestAnimationFrame(loop);}
-function start(){$("big").hidden=true;if(now()>=L-0.05)seek(0);playing=true;$("play").textContent="Pause";$("play").setAttribute("aria-label","Pause");t0=now();clock0=performance.now();
- if(AUDIO[TR.id])audio.play().then(()=>{useClock=false;}).catch(()=>{useClock=true;});else useClock=true;requestAnimationFrame(loop);}
-function stop(){$("big").hidden=false;if(useClock)t0=Math.min(now(),L);playing=false;audio.pause();$("play").textContent="Play";$("play").setAttribute("aria-label","Play");}
-function seek(t){try{if(AUDIO[TR.id])audio.currentTime=t;}catch(e){}t0=t;clock0=performance.now();ui(t,render(t));}
-function choose(tr){stop();useClock=true;setTrack(tr);lastScene=-1;seek(0);poster();}
-/* Opening still: a complete frame, so the page never starts on an empty stage. */
-function poster(){render(TR.step?L*0.86:L-3.5);}
-$("tabs").innerHTML=TRACKS.map((tr)=>`<button type="button" data-id="${tr.id}" aria-pressed="false">${tr.name}</button>`).join("");
-root.querySelectorAll('[data-f="tabs"] button').forEach((b)=>b.addEventListener("click",()=>choose(TRACKS.find((x)=>x.id===b.dataset.id))));
-$("play").addEventListener("click",()=>(playing?stop():start()));
-$("scrub").addEventListener("input",(e)=>seek(+e.target.value));
-function fit(){const w=$("frame").clientWidth;if(w)$("stage").style.transform=`scale(${w/1920})`;}
-const ro=new ResizeObserver(fit);ro.observe($("frame"));fit();
-$("big").addEventListener("click",(e)=>{e.stopPropagation();start();});
-$("frame").addEventListener("click",()=>(playing?stop():start()));
-if(!opts.tabs)$("tabs").hidden=true;
-if(!opts.transcript)$("tr").hidden=true;
-choose(TRACKS.find((x)=>x.id===opts.track)||TRACKS[0]);
-document.fonts.ready.then(()=>{if(!dead&&!playing)poster();});
 return{
- setTrack(id,play){const tr=TRACKS.find((x)=>x.id===id);if(!tr)return;choose(tr);if(play)start();},
- destroy(){dead=true;stop();ro.disconnect();root.innerHTML="";},
+ render,
+ enter(tr){step=tr.id==="film"?0:+tr.id.slice(1);L=tr.length;const f=step?SCENES[step].facts:[];[0,1,2].forEach((i)=>{$("f"+i).querySelector("span").textContent=f[i]||"";});lastScene=-1;},
+ still(){return step?L*0.86:L-3.5;},
 };
 }
+export const FLOW: Film = { markup: MARKUP, tracks: TRACKS, build };

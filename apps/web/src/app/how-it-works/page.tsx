@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import FilmPlayer from "@/components/film/FilmPlayer";
 import MarketingPage from "@/components/MarketingPage";
-import { SCOPES, STEPS } from "@/lib/content";
+import { CHAIN_FILM, CHAIN_PARTIES, CHAIN_RULES, SCOPES, STEPS } from "@/lib/content";
 
 export const metadata: Metadata = {
   title: "How it works",
@@ -48,6 +48,21 @@ Authorization: Bearer <carrier token>`,
   },
 };
 
+const CHAIN_CODE = `POST /api/v1/delegations
+Authorization: Bearer <carrier token>
+
+{ "share_token": "ap_tok_7X3K9M2P",
+  "to_business_id": "<partner>",
+  "scope": "zone",
+  "scan_scope": "delivery" }
+
+POST /api/v1/labels
+Authorization: Bearer <partner token>
+
+{ "share_token": "ap_tok_7X3K9M2P",
+  "window_start": "2026-12-12T09:00:00Z",
+  "window_end": "2026-12-12T13:00:00Z" }`;
+
 export default function HowItWorks() {
   return (
     <MarketingPage>
@@ -61,6 +76,8 @@ export default function HowItWorks() {
               {s.n} · {s.name}
             </a>
           ))}
+          <span className="label mt-3 px-2.5 py-1.5 text-fg-3">Guides</span>
+          <a href="#chain" className="rounded-lg px-2.5 py-2 hover:bg-white/70">Passing a delivery on</a>
           <span className="label mt-3 px-2.5 py-1.5 text-fg-3">Reference</span>
           <a href="#scopes" className="rounded-lg px-2.5 py-2 hover:bg-white/70">Scopes</a>
           <a href="https://github.com/addrpass/addrpass/blob/main/apps/api/openapi.yaml" className="rounded-lg px-2.5 py-2 hover:bg-white/70">API reference</a>
@@ -126,6 +143,54 @@ export default function HowItWorks() {
               </section>
             );
           })}
+
+          <section id="chain" aria-labelledby="chain-h" className="flex flex-col gap-4 border-t border-line pt-8">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+              <h2 id="chain-h" className="text-2xl font-extrabold tracking-tight">Passing a delivery on</h2>
+              <span className="label text-fg-3">Film · {CHAIN_FILM.duration} · {CHAIN_FILM.sound}</span>
+            </div>
+            <p className="max-w-[680px] text-[16px] text-fg-2">
+              A delivery often passes from the retailer to a carrier, and from the carrier to a partner for the last mile. Each hand-over is one request. The receiver gets no more than the sender holds, and the owner of the address sees every business in the chain.
+            </p>
+            <div className="panel p-3 sm:p-4">
+              <FilmPlayer film="chain" label="AddrPass film: the delivery chain" />
+            </div>
+            <div className="panel overflow-x-auto">
+              <table className="t min-w-[640px] text-[15px]">
+                <thead>
+                  <tr>
+                    <th scope="col" className="w-[14%]">Party</th>
+                    <th scope="col" className="w-[26%]">Receives the delivery from</th>
+                    <th scope="col" className="w-[30%]">Can read</th>
+                    <th scope="col" className="w-[30%]">Can pass on</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {CHAIN_PARTIES.map((p) => (
+                    <tr key={p.party}>
+                      <th scope="row" className="font-extrabold">{p.party}</th>
+                      <td>{p.from}</td>
+                      <td>{p.reads}</td>
+                      <td>{p.passes}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex flex-wrap items-start gap-6">
+              <ul className="flex min-w-0 flex-[1_1_380px] list-disc flex-col gap-2 pl-5 text-[15.5px] text-fg-2">
+                {CHAIN_RULES.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+              <figure className="flex min-w-0 flex-[1_1_300px] flex-col gap-2">
+                <figcaption className="label text-fg-3">Pass the last mile on</figcaption>
+                <pre className="code" tabIndex={0}>
+                  <code>{CHAIN_CODE}</code>
+                </pre>
+              </figure>
+            </div>
+          </section>
 
           <section id="scopes" aria-labelledby="scopes-h" className="flex flex-col gap-4 border-t border-line pt-8">
             <h2 id="scopes-h" className="text-2xl font-extrabold tracking-tight">Scopes</h2>

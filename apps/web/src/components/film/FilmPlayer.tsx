@@ -2,34 +2,40 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import "./film.css";
-import { mountFilm, type FilmHandle, type FilmTrack } from "./engine";
+import { CHAIN } from "./chain";
+import { FLOW, type FilmTrack } from "./flow";
+import { mountPlayer, type FilmHandle } from "./player";
 
 export type FilmPlayerHandle = { play(track: FilmTrack): void };
 
+const FILMS = { flow: FLOW, chain: CHAIN };
+
 type Props = {
-  /** Track shown first. "film" is the full film; s1 to s5 are the step videos. */
+  /** Which film: "flow" is the one-minute film with its five step videos, "chain" the delivery chain. */
+  film?: keyof typeof FILMS;
+  /** Track shown first. For "flow", "film" is the full film and s1 to s5 are the step videos. */
   track?: FilmTrack;
-  /** Show the Film / step tabs. */
+  /** Show a tab for each track. */
   tabs?: boolean;
   /** Show the collapsible transcript. */
   transcript?: boolean;
   label: string;
 };
 
-const FilmPlayer = forwardRef<FilmPlayerHandle, Props>(function FilmPlayer({ track = "film", tabs = false, transcript = true, label }, ref) {
+const FilmPlayer = forwardRef<FilmPlayerHandle, Props>(function FilmPlayer({ film = "flow", track, tabs = false, transcript = true, label }, ref) {
   const el = useRef<HTMLDivElement>(null);
-  const film = useRef<FilmHandle | null>(null);
+  const player = useRef<FilmHandle | null>(null);
 
   useEffect(() => {
     if (!el.current) return;
-    film.current = mountFilm(el.current, { track, tabs, transcript });
+    player.current = mountPlayer(el.current, FILMS[film], { track, tabs, transcript });
     return () => {
-      film.current?.destroy();
-      film.current = null;
+      player.current?.destroy();
+      player.current = null;
     };
-  }, [track, tabs, transcript]);
+  }, [film, track, tabs, transcript]);
 
-  useImperativeHandle(ref, () => ({ play: (t) => film.current?.setTrack(t, true) }), []);
+  useImperativeHandle(ref, () => ({ play: (t) => player.current?.setTrack(t, true) }), []);
 
   return <div ref={el} className="apf" role="group" aria-label={label} />;
 });

@@ -38,7 +38,7 @@ The site is served on port 4310 and the API on 4311.
 | --- | --- |
 | API | The real router and services, from `apps/api`, started by `apps/api/cmd/e2e-server`. |
 | Database | Real PostgreSQL. Created empty for the run, every migration applied in order. |
-| Website | The real static build of `apps/web`, built against the local API into `apps/web/build/e2e`. `apps/web/out`, the folder that is deployed, is not touched. Served the way Cloudflare serves it: closing slash redirects, and the not-found handling of `wrangler.toml`. |
+| Website | The real static build of `apps/web`, built against the local API into `apps/web/build/e2e`. `apps/web/out`, the folder that is deployed, is not touched. Served the way Cloudflare serves it: closing slash redirects, the not-found handling of `wrangler.toml`, and whole files only (no byte ranges). |
 | SDK | The real `@addrpass/sdk`, built from `packages/sdk-js` at the start of the run. Every call a business makes goes through it. |
 | Browser | Chromium, driven by Playwright. Each party of a test has a browser of their own. A page can reach this machine only: a request to anywhere else, the real addrpass.com included, is stopped and fails the test. |
 | Email | Not sent. The test server keeps each message and the tests read the codes from it. Scaleway is not contacted. |

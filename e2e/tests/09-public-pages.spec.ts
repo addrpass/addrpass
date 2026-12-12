@@ -70,6 +70,121 @@ test("the menu reaches every public page, on a phone through the menu button", {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacy Policy");
 });
 
+test("the film of the delivery chain plays, with captions and a transcript", async ({ world }) => {
+  const page = await world.browserOf();
+  await page.goto("/");
+  const section = page.getByRole("region", { name: "Passing a delivery on." });
+  const film = section.getByRole("group", { name: "AddrPass film: the delivery chain" });
+  const time = film.getByRole("status");
+  const caption = film.locator('[data-f="subt"]');
+  await expect(time).toHaveText(/^0:00 \/ 1:\d\d$/);
+
+  // Playing moves the film on.
+  await film.getByRole("button", { name: "Play" }).last().click();
+  await expect(time).not.toHaveText(/^0:00 /);
+  await film.getByRole("button", { name: "Pause" }).click();
+
+  // The slider shows any moment: one second in, the first sentence is on screen.
+  await film.getByRole("slider", { name: "Position" }).fill("1");
+  await expect(caption).toHaveText("A parcel passes through many hands.");
+
+  // The transcript holds every sentence, and a line jumps to its moment.
+  await film.getByText("Transcript").click();
+  const lines = film.getByRole("listitem");
+  await expect(lines.first()).toContainText("A parcel passes through many hands.");
+  await expect(lines.last()).toContainText("Every hand accounted for.");
+  await lines.filter({ hasText: "Cut one link." }).getByRole("button").click();
+  await expect(caption).toHaveText("Cut one link.");
+  await expect(time).not.toHaveText(/^0:0\d /);
+});
+
+test("a jump to a moment of a narrated film holds when Play is pressed", async ({ world }) => {
+  const page = await world.browserOf();
+  await page.goto("/");
+  // By the slider, before the film has played at all.
+  const flow = page.getByRole("group", { name: "AddrPass film and step videos", exact: true });
+  await flow.getByRole("slider", { name: "Position" }).fill("40");
+  await flow.getByRole("button", { name: "Play" }).last().click();
+  await expect(flow.getByRole("status")).toHaveText(/^0:4[1-9] /);
+  await flow.getByRole("button", { name: "Pause" }).click();
+
+  // By a line of the transcript, after some of the film has played.
+  const chain = page.getByRole("group", { name: "AddrPass film: the delivery chain", exact: true });
+  await chain.getByRole("button", { name: "Play" }).last().click();
+  await expect(chain.getByRole("status")).not.toHaveText(/^0:00 /);
+  await chain.getByRole("button", { name: "Pause" }).click();
+  await chain.getByText("Transcript").click();
+  await chain.getByRole("listitem").filter({ hasText: "You see the whole chain under your pass." }).getByRole("button").click();
+  await expect(chain.getByRole("status")).toHaveText(/^0:51 /);
+  await chain.getByRole("button", { name: "Play" }).last().click();
+  await expect(chain.getByRole("status")).toHaveText(/^0:5[3-9] /);
+  await chain.getByRole("button", { name: "Pause" }).click();
+});
+
+test("a film whose sound cannot be fetched plays with its captions", async ({ world }) => {
+  const page = await world.browserOf();
+  await page.route("**/film/chain.mp3", (route) => route.abort());
+  await page.goto("/");
+  const film = page.getByRole("group", { name: "AddrPass film: the delivery chain", exact: true });
+  const time = film.getByRole("status");
+  const seconds = async () => Number((await time.innerText()).slice(2, 4));
+  await film.getByRole("button", { name: "Play" }).last().click();
+  await expect(film.getByText("The sound did not load. The film plays with captions.")).toBeVisible();
+  await expect(film.locator('[data-f="subt"]')).toHaveText("A parcel passes through many hands.");
+  await expect(time).toHaveText(/^0:02 /);
+  // A pause holds the position, however long it lasts.
+  await film.getByRole("button", { name: "Pause" }).click();
+  const held = await seconds();
+  await page.waitForTimeout(2_500);
+  await film.getByRole("button", { name: "Play" }).last().click();
+  await expect(film.getByRole("button", { name: "Pause" })).toBeVisible();
+  expect(await seconds()).toBeLessThanOrEqual(held + 1);
+  await film.getByRole("button", { name: "Pause" }).click();
+});
+
+test("a film that has played to its end stops, and plays again from the start", async ({ world }) => {
+  const page = await world.browserOf();
+  await page.goto("/");
+  for (const name of ["AddrPass film and step videos", "AddrPass film: the delivery chain"]) {
+    const film = page.getByRole("group", { name, exact: true });
+    const slider = film.getByRole("slider", { name: "Position" });
+    const time = film.getByRole("status");
+    // Two seconds before the end.
+    await slider.fill(String(Number(await slider.getAttribute("max")) - 2));
+    await film.getByRole("button", { name: "Play" }).last().click();
+    await expect(film.getByRole("button", { name: "Pause" })).toBeVisible();
+    // At the end the film stops by itself: the button offers to play again.
+    await expect(film.getByRole("button", { name: "Pause" })).toHaveCount(0, { timeout: 8_000 });
+    await film.getByRole("button", { name: "Play" }).last().click();
+    await expect(time).toHaveText(/^0:0\d /);
+    await film.getByRole("button", { name: "Pause" }).click();
+  }
+});
+
+test("the docs say who can pass a delivery on, and to whom", async ({ world }) => {
+  const page = await world.browserOf();
+  await page.goto("/");
+  await page.getByRole("region", { name: "Passing a delivery on." }).getByRole("link", { name: "Read the guide" }).click();
+  await expect(page).toHaveURL(/\/how-it-works\/#chain$/);
+  const guide = page.getByRole("region", { name: "Passing a delivery on" });
+  await expect(guide.getByRole("group", { name: "AddrPass film: the delivery chain" })).toBeVisible();
+  const row = (name: string) => guide.getByRole("row").filter({ has: page.getByRole("rowheader", { name, exact: true }) }).getByRole("cell");
+  await expect(row("Retailer")).toHaveText(["The customer, at checkout", "Fields of the approved scope", "The zone, and the address on a courier scan"]);
+  await expect(row("Carrier")).toHaveText(["The retailer", "City, postcode, country", "The same or less, to a partner"]);
+  await expect(row("Partner")).toHaveText(["The carrier", "City, postcode, country", "The same or less"]);
+  await expect(row("Courier")).toHaveText(["The business that printed the label", "Full address, on a scan inside the delivery window", "Nothing"]);
+  // The rules the delivery tests hold the product to.
+  for (const rule of ["A request for more is refused.", "A partner that delivers prints a label of its own.", "A delivery window is at most 72 hours.", "On delivery the pass expires for every party."]) {
+    await expect(guide.getByRole("listitem").filter({ hasText: rule })).toHaveCount(1);
+  }
+  await expect(guide.getByText("POST /api/v1/delegations")).toBeVisible();
+  // The side menu leads to the guide.
+  await page.goto("/how-it-works/");
+  await page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "Passing a delivery on" }).click();
+  await expect(page).toHaveURL(/#chain$/);
+  await expect(guide.getByRole("heading", { name: "Passing a delivery on" })).toBeInViewport();
+});
+
 test("the pricing page states the limits of each plan", async ({ world }) => {
   const page = await world.browserOf();
   await page.goto("/pricing/");

@@ -1,4 +1,4 @@
-import type { FilmTrack } from "@/components/film/engine";
+import type { FilmTrack } from "@/components/film/flow";
 
 export type Step = {
   n: number;
@@ -71,6 +71,28 @@ export const STEPS: Step[] = [
       { party: "Owner", holds: "Access log", reads: "Every read, by party and time" },
     ],
   },
+];
+
+/** The second film: how a delivery is passed along the chain. Its sound label follows the recording. */
+export const CHAIN_FILM = { duration: "1:21", sound: "Narrated" };
+
+/** The chain of one delivery: who receives it from whom, what each can read and what each can pass on. */
+export const CHAIN_PARTIES = [
+  { party: "Retailer", from: "The customer, at checkout", reads: "Fields of the approved scope", passes: "The zone, and the address on a courier scan" },
+  { party: "Carrier", from: "The retailer", reads: "City, postcode, country", passes: "The same or less, to a partner" },
+  { party: "Partner", from: "The carrier", reads: "City, postcode, country", passes: "The same or less" },
+  { party: "Courier", from: "The business that printed the label", reads: "Full address, on a scan inside the delivery window", passes: "Nothing" },
+];
+
+export const CHAIN_RULES = [
+  "A hand-over is one request from the sender's server, made with its API key. It names the receiver by Business ID, which the receiver copies from its console.",
+  "The receiver gets the same access or less. A request for more is refused.",
+  "AddrPass does not notify the receiver. The sender passes the token on with the shipment booking.",
+  "The business that prints the label is the one whose couriers can scan it. A partner that delivers prints a label of its own.",
+  "A courier needs no account. The delivery app sends a courier ID with each scan, and each scan is recorded in the owner's access log.",
+  "A delivery window is at most 72 hours.",
+  "The owner sees every business holding access and who passed it on. The owner can revoke one business or the whole pass. Revoking one business leaves the businesses it passed the delivery on to in place. Revoking the pass removes all of them.",
+  "On delivery the pass expires for every party.",
 ];
 
 export const AUDIENCES = [

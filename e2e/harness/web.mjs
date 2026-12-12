@@ -1,7 +1,9 @@
 // Builds the website against the local API, then serves the static export the
 // way the production host (Cloudflare Workers static assets) serves it:
 // a directory with an index.html answers at its path with a trailing slash,
-// and the same path without the slash is redirected to it.
+// and the same path without the slash is redirected to it. A file is sent
+// whole, with its length: like that host, this server does not serve byte
+// ranges, so a page that jumps inside a sound cannot count on them.
 //
 // The build goes to apps/web/build/e2e, so apps/web/out, the directory that is
 // deployed, is never replaced by a copy that talks to localhost.
@@ -55,7 +57,11 @@ const TYPES = {
 const isFile = (p) => existsSync(p) && statSync(p).isFile();
 
 function send(res, status, file) {
-  res.writeHead(status, { "Content-Type": TYPES[extname(file)] || "application/octet-stream", "Cache-Control": "no-store" });
+  res.writeHead(status, {
+    "Content-Type": TYPES[extname(file)] || "application/octet-stream",
+    "Content-Length": statSync(file).size,
+    "Cache-Control": "no-store",
+  });
   createReadStream(file).pipe(res);
 }
 
