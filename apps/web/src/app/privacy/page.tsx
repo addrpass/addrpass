@@ -100,6 +100,7 @@ export default function PrivacyPage() {
             <h2 className="text-ink">Third-party services</h2>
             <ul>
               <li><strong>Cloudflare:</strong> DNS and static site hosting for addrpass.com. Cloudflare may process request metadata (IP, headers) per their privacy policy.</li>
+              <li><strong>Scaleway:</strong> Sends our account emails (verification and password-reset codes) from servers in France. Scaleway processes your email address and the message for that purpose.</li>
               <li><strong>Stripe:</strong> Payment processing for paid plans. We do not store credit card information; Stripe handles this directly.</li>
             </ul>
           </section>

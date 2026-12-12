@@ -17,6 +17,7 @@ import (
 
 	"github.com/addrpass/addrpass/apps/api/internal/config"
 	"github.com/addrpass/addrpass/apps/api/internal/handler"
+	"github.com/addrpass/addrpass/apps/api/internal/mailer"
 	"github.com/addrpass/addrpass/apps/api/internal/middleware"
 	"github.com/addrpass/addrpass/apps/api/internal/service"
 )
@@ -30,6 +31,8 @@ type Options struct {
 	DisableRequestLog bool
 	// Webhooks overrides the webhook delivery guards (tests only).
 	Webhooks *service.WebhookOptions
+	// Mailer overrides the configured email sender (tests only).
+	Mailer mailer.Mailer
 }
 
 // App is the assembled API.
@@ -37,6 +40,7 @@ type App struct {
 	Handler  http.Handler
 	Vault    *service.AddressVault
 	Webhooks *service.WebhookService
+	Auth     *service.AuthService
 }
 
 // New builds the API on top of a connected, migrated database.
@@ -48,7 +52,15 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 		webhookOpts = *opts.Webhooks
 	}
 
-	authSvc := service.NewAuthService(pool, cfg.JWTSecret)
+	mail := opts.Mailer
+	if mail == nil {
+		mail = cfg.Mailer
+	}
+	if mail == nil {
+		mail = mailer.Log{}
+	}
+
+	authSvc := service.NewAuthService(pool, cfg.JWTSecret, mail)
 	addressSvc := service.NewAddressService(pool, vault)
 	shareSvc := service.NewShareService(pool, vault)
 	businessSvc := service.NewBusinessService(pool, cfg.JWTSecret)
@@ -105,6 +117,17 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 		r.Use(authLimit)
 		r.Post("/api/v1/auth/register", authH.Register)
 		r.Post("/api/v1/auth/login", authH.Login)
+		r.Post("/api/v1/auth/forgot-password", authH.ForgotPassword)
+		r.Post("/api/v1/auth/reset-password", authH.ResetPassword)
+	})
+
+	// Signed in, email not necessarily verified yet
+	r.Group(func(r chi.Router) {
+		r.Use(authLimit)
+		r.Use(middleware.Auth(cfg.JWTSecret))
+		r.Get("/api/v1/auth/me", authH.Me)
+		r.Post("/api/v1/auth/verify-email", authH.VerifyEmail)
+		r.Post("/api/v1/auth/resend-verification", authH.ResendVerification)
 	})
 
 	// OAuth endpoints (rate limited)
@@ -148,9 +171,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 	// Protected routes (user token only)
 	r.Group(func(r chi.Router) {
 		r.Use(middleware.Auth(cfg.JWTSecret))
-
-		// User
-		r.Get("/api/v1/auth/me", authH.Me)
+		r.Use(authH.RequireVerified)
 
 		// Addresses
 		r.Post("/api/v1/addresses", addressH.Create)
@@ -217,7 +238,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 		w.Write([]byte(WidgetJS))
 	})
 
-	return &App{Handler: r, Vault: vault, Webhooks: webhookSvc}
+	return &App{Handler: r, Vault: vault, Webhooks: webhookSvc, Auth: authSvc}
 }
 
 // corsMiddleware applies one of two policies:

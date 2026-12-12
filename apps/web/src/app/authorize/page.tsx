@@ -55,6 +55,10 @@ function ConsentContent() {
       router.push(`/login?return=${encodeURIComponent(window.location.href)}`);
       return;
     }
+    if (!user.email_verified) {
+      router.push(`/verify?return=${encodeURIComponent(window.location.href)}`);
+      return;
+    }
     const q = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, scope: requested, state });
     fetch(`${API_URL}/api/v1/oauth/authorize?${q}`, { headers: { Authorization: `Bearer ${token}` } })
       .then((r) => {

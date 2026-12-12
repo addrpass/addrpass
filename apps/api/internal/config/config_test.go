@@ -9,7 +9,7 @@ import (
 
 func setEnv(t *testing.T, kv map[string]string) {
 	t.Helper()
-	for _, k := range []string{"APP_ENV", "JWT_SECRET", "ADDRESS_KEK", "CORS_ORIGINS"} {
+	for _, k := range []string{"APP_ENV", "JWT_SECRET", "ADDRESS_KEK", "CORS_ORIGINS", "SCALEWAY_EMAIL_API_KEY", "SCALEWAY_EMAIL_PROJECT_ID", "SCALEWAY_EMAIL_REGION", "EMAIL_FROM"} {
 		t.Setenv(k, kv[k])
 	}
 }
@@ -26,7 +26,10 @@ func TestLoadRefusesMissingSecretsOutsideDevelopment(t *testing.T) {
 		"dev kek in prod":     {"JWT_SECRET": "a-real-secret-value", "ADDRESS_KEK": devAddressKEK},
 		"short kek":           {"JWT_SECRET": "a-real-secret-value", "ADDRESS_KEK": "c2hvcnQ="},
 		"production explicit": {"APP_ENV": "production"},
-		"wildcard cors":       {"JWT_SECRET": "a-real-secret-value", "ADDRESS_KEK": goodKEK, "CORS_ORIGINS": "*"},
+		"wildcard cors":       {"JWT_SECRET": "a-real-secret-value", "ADDRESS_KEK": goodKEK, "CORS_ORIGINS": "*", "SCALEWAY_EMAIL_API_KEY": "k", "SCALEWAY_EMAIL_PROJECT_ID": "p"},
+		"no email settings":   {"JWT_SECRET": "a-real-secret-value", "ADDRESS_KEK": goodKEK},
+		"email key only":      {"JWT_SECRET": "a-real-secret-value", "ADDRESS_KEK": goodKEK, "SCALEWAY_EMAIL_API_KEY": "k"},
+		"bad from address":    {"JWT_SECRET": "a-real-secret-value", "ADDRESS_KEK": goodKEK, "SCALEWAY_EMAIL_API_KEY": "k", "SCALEWAY_EMAIL_PROJECT_ID": "p", "EMAIL_FROM": "nope"},
 	}
 	for name, env := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -39,10 +42,13 @@ func TestLoadRefusesMissingSecretsOutsideDevelopment(t *testing.T) {
 }
 
 func TestLoadProduction(t *testing.T) {
-	setEnv(t, map[string]string{"JWT_SECRET": "a-real-secret-value", "ADDRESS_KEK": goodKEK})
+	setEnv(t, map[string]string{"JWT_SECRET": "a-real-secret-value", "ADDRESS_KEK": goodKEK, "SCALEWAY_EMAIL_API_KEY": "k", "SCALEWAY_EMAIL_PROJECT_ID": "p"})
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if cfg.Mailer == nil {
+		t.Fatal("expected a mailer")
 	}
 	if len(cfg.AddressKEK) != 32 || cfg.JWTSecret != "a-real-secret-value" {
 		t.Fatalf("unexpected config: %+v", cfg)
@@ -69,6 +75,7 @@ func TestLoadDevelopmentFallbacks(t *testing.T) {
 func TestLoadCORSOrigins(t *testing.T) {
 	setEnv(t, map[string]string{
 		"JWT_SECRET": "a-real-secret-value", "ADDRESS_KEK": goodKEK,
+		"SCALEWAY_EMAIL_API_KEY": "k", "SCALEWAY_EMAIL_PROJECT_ID": "p",
 		"CORS_ORIGINS": " https://a.example/ , https://b.example,, ",
 	})
 	cfg, err := Load()

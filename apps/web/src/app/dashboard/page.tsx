@@ -269,10 +269,14 @@ export default function DashboardPage() {
       router.push("/login");
       return;
     }
+    if (!user.email_verified) {
+      router.push("/verify");
+      return;
+    }
     load();
   }, [authLoading, user, router, load]);
 
-  if (authLoading || !user) return <div className="min-h-screen bg-bg"><Spinner label="Loading…" /></div>;
+  if (authLoading || !user || !user.email_verified) return <div className="min-h-screen bg-bg"><Spinner label="Loading…" /></div>;
 
   const byId = new Map(addresses.map((a) => [a.id, a]));
   const current = shares.find((s) => s.id === selected) ?? null;

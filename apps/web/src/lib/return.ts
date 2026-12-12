@@ -15,3 +15,13 @@ export function safeReturnPath(): string | null {
     return null;
   }
 }
+
+/**
+ * Where to send a visitor after sign-in or registration. An account whose
+ * email is not verified goes to the code screen first, keeping its return link.
+ */
+export function afterAuthPath(emailVerified: boolean): string {
+  if (emailVerified) return safeReturnPath() ?? "/dashboard";
+  const back = safeReturnPath();
+  return back ? `/verify?return=${encodeURIComponent(back)}` : "/verify";
+}

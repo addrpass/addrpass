@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/addrpass/addrpass/apps/api/internal/mailer"
 	"github.com/addrpass/addrpass/apps/api/internal/vault"
 )
 
@@ -19,6 +20,7 @@ const (
 
 	defaultWebOrigin = "https://addrpass.com"
 	devWebOrigin     = "http://localhost:3000"
+	defaultEmailFrom = "AddrPass <no-reply@addrpass.com>"
 )
 
 // Placeholder secrets that must never be accepted outside development.
@@ -35,6 +37,9 @@ type Config struct {
 	AppEnv      string
 	AddressKEK  []byte
 	CORSOrigins []string
+	// Mailer sends verification and reset codes. Nil in development without
+	// email settings: codes are then written to the server log.
+	Mailer mailer.Mailer
 }
 
 func (c *Config) IsDevelopment() bool { return c.AppEnv == EnvDevelopment }
@@ -88,6 +93,20 @@ func Load() (*Config, error) {
 		if o == "*" {
 			return nil, errors.New("CORS_ORIGINS must list explicit origins; \"*\" is not allowed for credentialed endpoints")
 		}
+	}
+
+	mailKey, project := os.Getenv("SCALEWAY_EMAIL_API_KEY"), os.Getenv("SCALEWAY_EMAIL_PROJECT_ID")
+	switch {
+	case mailKey != "" || project != "":
+		m, err := mailer.NewScaleway(mailKey, project, os.Getenv("SCALEWAY_EMAIL_REGION"), getEnv("EMAIL_FROM", defaultEmailFrom))
+		if err != nil {
+			return nil, err
+		}
+		cfg.Mailer = m
+	case !dev:
+		return nil, errors.New("SCALEWAY_EMAIL_API_KEY and SCALEWAY_EMAIL_PROJECT_ID are required: accounts cannot be verified without email (set APP_ENV=development to log codes instead)")
+	default:
+		log.Println("WARNING: no email settings, verification codes are written to this log. Never run like this in production.")
 	}
 
 	return cfg, nil

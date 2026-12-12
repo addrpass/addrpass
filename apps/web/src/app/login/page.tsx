@@ -6,7 +6,7 @@ import { useState } from "react";
 import AuthCard from "@/components/AuthCard";
 import { login } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { safeReturnPath } from "@/lib/return";
+import { afterAuthPath } from "@/lib/return";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -23,7 +23,7 @@ export default function LoginPage() {
     try {
       const resp = await login(email, password);
       setAuth(resp.token, resp.user);
-      router.push(safeReturnPath() ?? "/dashboard");
+      router.push(afterAuthPath(resp.user.email_verified));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Sign-in failed.");
     } finally {
@@ -52,6 +52,10 @@ export default function LoginPage() {
         No account?{" "}
         <Link href="/register" className="font-bold text-deep underline">
           Create one
+        </Link>
+        <span aria-hidden="true"> · </span>
+        <Link href="/forgot" className="font-bold text-deep underline">
+          Forgot password
         </Link>
       </p>
     </AuthCard>

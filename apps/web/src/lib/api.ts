@@ -34,6 +34,7 @@ export type User = {
   id: string;
   email: string;
   name: string;
+  email_verified: boolean;
   created_at: string;
 };
 
@@ -58,6 +59,22 @@ export function login(email: string, password: string) {
 
 export function getMe(token: string) {
   return apiFetch<User>("/api/v1/auth/me", { token });
+}
+
+export function verifyEmail(token: string, code: string) {
+  return apiFetch<User>("/api/v1/auth/verify-email", { method: "POST", token, body: { code } });
+}
+
+export function resendVerification(token: string) {
+  return apiFetch<{ status: string }>("/api/v1/auth/resend-verification", { method: "POST", token });
+}
+
+export function forgotPassword(email: string) {
+  return apiFetch<{ status: string }>("/api/v1/auth/forgot-password", { method: "POST", body: { email } });
+}
+
+export function resetPassword(email: string, code: string, password: string) {
+  return apiFetch<{ status: string }>("/api/v1/auth/reset-password", { method: "POST", body: { email, code, password } });
 }
 
 // Addresses

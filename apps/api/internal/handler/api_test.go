@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +21,7 @@ import (
 
 	"github.com/addrpass/addrpass/apps/api/internal/config"
 	"github.com/addrpass/addrpass/apps/api/internal/database"
+	"github.com/addrpass/addrpass/apps/api/internal/mailer"
 	"github.com/addrpass/addrpass/apps/api/internal/model"
 	"github.com/addrpass/addrpass/apps/api/internal/router"
 	"github.com/addrpass/addrpass/apps/api/internal/service"
@@ -32,6 +35,7 @@ type testEnv struct {
 	pool   *pgxpool.Pool
 	router http.Handler
 	app    *router.App
+	mail   *captureMailer
 }
 
 // testDatabaseURL returns the database the tests may wipe. Tests delete every
@@ -71,7 +75,7 @@ func setupTestEnvWith(t *testing.T, opts router.Options) *testEnv {
 	// Clean tables before each test
 	for _, table := range []string{
 		"authorization_codes", "oauth_apps", "labels", "delegations", "webhook_deliveries", "webhooks",
-		"access_logs", "shares", "api_keys", "businesses", "addresses", "usage_records", "billing_events", "users",
+		"access_logs", "shares", "api_keys", "businesses", "addresses", "usage_records", "billing_events", "email_codes", "users",
 	} {
 		if _, err := pool.Exec(ctx, "DELETE FROM "+table); err != nil {
 			t.Fatalf("clean %s: %v", table, err)
@@ -86,6 +90,8 @@ func setupTestEnvWith(t *testing.T, opts router.Options) *testEnv {
 	}
 	opts.DisableRateLimit = true
 	opts.DisableRequestLog = true
+	outbox := &captureMailer{}
+	opts.Mailer = outbox
 	app := router.New(cfg, pool, opts)
 
 	t.Cleanup(func() {
@@ -93,7 +99,7 @@ func setupTestEnvWith(t *testing.T, opts router.Options) *testEnv {
 		pool.Close()
 	})
 
-	return &testEnv{pool: pool, router: app.Handler, app: app}
+	return &testEnv{pool: pool, router: app.Handler, app: app, mail: outbox}
 }
 
 func (e *testEnv) request(method, path string, body interface{}, token string) *httptest.ResponseRecorder {
@@ -128,7 +134,59 @@ func (e *testEnv) registerUser(t *testing.T, email, password, name string) (stri
 	}
 	var resp model.AuthResponse
 	json.NewDecoder(w.Body).Decode(&resp)
+	w = e.request("POST", "/api/v1/auth/verify-email", model.VerifyEmailRequest{Code: e.mail.lastCode(t, resp.User.Email)}, resp.Token)
+	if w.Code != http.StatusOK {
+		t.Fatalf("verify email failed: %d %s", w.Code, w.Body.String())
+	}
+	resp.User.EmailVerified = true
 	return resp.Token, resp.User
+}
+
+// captureMailer keeps sent mail in memory.
+type captureMailer struct {
+	mu   sync.Mutex
+	sent []mailer.Message
+	fail bool
+}
+
+func (c *captureMailer) Send(_ context.Context, m mailer.Message) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.fail {
+		return errors.New("mail is down")
+	}
+	c.sent = append(c.sent, m)
+	return nil
+}
+
+func (c *captureMailer) count(to string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, m := range c.sent {
+		if m.To == to {
+			n++
+		}
+	}
+	return n
+}
+
+var sixDigits = regexp.MustCompile(`\b\d{6}\b`)
+
+// lastCode returns the code in the most recent mail to the address.
+func (c *captureMailer) lastCode(t *testing.T, to string) string {
+	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := len(c.sent) - 1; i >= 0; i-- {
+		if c.sent[i].To == to {
+			if code := sixDigits.FindString(c.sent[i].Text); code != "" {
+				return code
+			}
+		}
+	}
+	t.Fatalf("no code mailed to %s", to)
+	return ""
 }
 
 // ─── Auth Tests ─────────────────────────────────────────────
@@ -2196,5 +2254,147 @@ func TestDeliveryWebhooks(t *testing.T) {
 	}
 	if seen["scan:refused"] != 1 || seen["scan:allowed"] != 1 || seen["delivered"] != 1 || len(events) != 3 {
 		t.Fatalf("expected one refused scan, one allowed scan and one delivered event, got %v", seen)
+	}
+}
+
+// ─── Email verification and password reset ──────────────────
+
+func TestEmailVerificationGatesTheVault(t *testing.T) {
+	env := setupTestEnv(t)
+
+	w := env.request("POST", "/api/v1/auth/register", model.RegisterRequest{Email: "sy8304906@gimailcom", Password: "password123"}, "")
+	expectStatus(t, w, http.StatusBadRequest, "register with an undeliverable address")
+
+	w = env.request("POST", "/api/v1/auth/register", model.RegisterRequest{Email: " New@Example.com ", Password: "password123", Name: "New"}, "")
+	expectStatus(t, w, http.StatusCreated, "register")
+	var reg model.AuthResponse
+	decode(t, w, &reg)
+	if reg.User.Email != "new@example.com" || reg.User.EmailVerified {
+		t.Fatalf("unexpected new user: %+v", reg.User)
+	}
+	if env.mail.count("new@example.com") != 1 {
+		t.Fatal("no verification mail sent")
+	}
+
+	addr := model.CreateAddressRequest{Label: "Home", Line1: "1 Main St", City: "Berlin", PostCode: "10115", Country: "DE"}
+	w = env.request("POST", "/api/v1/addresses", addr, reg.Token)
+	expectStatus(t, w, http.StatusForbidden, "store an address before verifying")
+	if !strings.Contains(w.Body.String(), "email_not_verified") {
+		t.Fatalf("unexpected body: %s", w.Body.String())
+	}
+	w = env.request("GET", "/api/v1/auth/me", nil, reg.Token)
+	expectStatus(t, w, http.StatusOK, "me before verifying")
+
+	// A new code cannot be requested straight away.
+	w = env.request("POST", "/api/v1/auth/resend-verification", nil, reg.Token)
+	expectStatus(t, w, http.StatusTooManyRequests, "resend inside the cooldown")
+
+	code := env.mail.lastCode(t, "new@example.com")
+	wrong := "000000"
+	if code == wrong {
+		wrong = "111111"
+	}
+	w = env.request("POST", "/api/v1/auth/verify-email", model.VerifyEmailRequest{Code: wrong}, reg.Token)
+	expectStatus(t, w, http.StatusBadRequest, "wrong code")
+	w = env.request("POST", "/api/v1/auth/verify-email", model.VerifyEmailRequest{Code: code}, reg.Token)
+	expectStatus(t, w, http.StatusOK, "right code")
+	w = env.request("POST", "/api/v1/auth/verify-email", model.VerifyEmailRequest{Code: code}, reg.Token)
+	expectStatus(t, w, http.StatusBadRequest, "code used twice")
+
+	w = env.request("POST", "/api/v1/addresses", addr, reg.Token)
+	expectStatus(t, w, http.StatusCreated, "store an address after verifying")
+
+	// The code is not stored in the clear.
+	if n := env.queryInt(t, `SELECT COUNT(*) FROM email_codes WHERE code_hash LIKE '%' || $1 || '%'`, code); n != 0 {
+		t.Fatal("code stored in the clear")
+	}
+}
+
+func TestVerificationCodeDiesAfterFiveWrongGuesses(t *testing.T) {
+	env := setupTestEnv(t)
+	w := env.request("POST", "/api/v1/auth/register", model.RegisterRequest{Email: "guess@example.com", Password: "password123"}, "")
+	expectStatus(t, w, http.StatusCreated, "register")
+	var reg model.AuthResponse
+	decode(t, w, &reg)
+	code := env.mail.lastCode(t, "guess@example.com")
+	wrong := "000000"
+	if code == wrong {
+		wrong = "111111"
+	}
+	for i := 0; i < 5; i++ {
+		w = env.request("POST", "/api/v1/auth/verify-email", model.VerifyEmailRequest{Code: wrong}, reg.Token)
+		expectStatus(t, w, http.StatusBadRequest, "wrong guess")
+	}
+	w = env.request("POST", "/api/v1/auth/verify-email", model.VerifyEmailRequest{Code: code}, reg.Token)
+	expectStatus(t, w, http.StatusBadRequest, "right code after five wrong guesses")
+}
+
+func TestPasswordReset(t *testing.T) {
+	env := setupTestEnv(t)
+	env.registerUser(t, "reset@example.com", "password123", "Reset")
+	before := env.mail.count("reset@example.com")
+
+	// Unknown addresses get the same answer and no mail.
+	w := env.request("POST", "/api/v1/auth/forgot-password", model.ForgotPasswordRequest{Email: "nobody@example.com"}, "")
+	expectStatus(t, w, http.StatusOK, "forgot password for an unknown address")
+	if env.mail.count("nobody@example.com") != 0 {
+		t.Fatal("mail sent to an address without an account")
+	}
+
+	w = env.request("POST", "/api/v1/auth/forgot-password", model.ForgotPasswordRequest{Email: "Reset@Example.com"}, "")
+	expectStatus(t, w, http.StatusOK, "forgot password")
+	if env.mail.count("reset@example.com") != before+1 {
+		t.Fatal("no reset mail sent")
+	}
+	code := env.mail.lastCode(t, "reset@example.com")
+
+	w = env.request("POST", "/api/v1/auth/reset-password", model.ResetPasswordRequest{Email: "reset@example.com", Code: code, Password: "short"}, "")
+	expectStatus(t, w, http.StatusBadRequest, "reset with a short password")
+	w = env.request("POST", "/api/v1/auth/reset-password", model.ResetPasswordRequest{Email: "nobody@example.com", Code: code, Password: "newpassword1"}, "")
+	expectStatus(t, w, http.StatusBadRequest, "reset for an unknown address")
+	w = env.request("POST", "/api/v1/auth/reset-password", model.ResetPasswordRequest{Email: "reset@example.com", Code: code, Password: "newpassword1"}, "")
+	expectStatus(t, w, http.StatusOK, "reset")
+	w = env.request("POST", "/api/v1/auth/reset-password", model.ResetPasswordRequest{Email: "reset@example.com", Code: code, Password: "another-pass1"}, "")
+	expectStatus(t, w, http.StatusBadRequest, "reset code used twice")
+
+	w = env.request("POST", "/api/v1/auth/login", model.LoginRequest{Email: "reset@example.com", Password: "password123"}, "")
+	expectStatus(t, w, http.StatusUnauthorized, "login with the old password")
+	w = env.request("POST", "/api/v1/auth/login", model.LoginRequest{Email: "reset@example.com", Password: "newpassword1"}, "")
+	expectStatus(t, w, http.StatusOK, "login with the new password")
+}
+
+func TestRegisterSurvivesMailFailureAndPurge(t *testing.T) {
+	env := setupTestEnv(t)
+	env.mail.fail = true
+	w := env.request("POST", "/api/v1/auth/register", model.RegisterRequest{Email: "late@example.com", Password: "password123"}, "")
+	expectStatus(t, w, http.StatusCreated, "register while mail is down")
+	var reg model.AuthResponse
+	decode(t, w, &reg)
+	env.mail.fail = false
+
+	ctx := context.Background()
+	// Step past the resend cooldown, then ask again.
+	if _, err := env.pool.Exec(ctx, `UPDATE email_codes SET created_at = created_at - INTERVAL '2 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	w = env.request("POST", "/api/v1/auth/resend-verification", nil, reg.Token)
+	expectStatus(t, w, http.StatusOK, "resend")
+	if env.mail.count("late@example.com") != 1 {
+		t.Fatal("resend did not mail a code")
+	}
+
+	verifiedToken, _ := env.registerUser(t, "kept@example.com", "password123", "Kept")
+	if _, err := env.pool.Exec(ctx, `UPDATE users SET created_at = created_at - INTERVAL '8 days'`); err != nil {
+		t.Fatal(err)
+	}
+	n, err := env.app.Auth.PurgeUnverified(ctx)
+	if err != nil || n != 1 {
+		t.Fatalf("purge removed %d accounts, err=%v; want 1", n, err)
+	}
+	w = env.request("GET", "/api/v1/auth/me", nil, verifiedToken)
+	expectStatus(t, w, http.StatusOK, "verified account after purge")
+	w = env.request("POST", "/api/v1/auth/verify-email", model.VerifyEmailRequest{Code: "123456"}, reg.Token)
+	if w.Code == http.StatusOK {
+		t.Fatal("purged account could still verify")
 	}
 }

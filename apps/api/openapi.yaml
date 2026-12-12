@@ -101,6 +101,96 @@ paths:
         "401":
           description: Invalid credentials
 
+  /api/v1/auth/verify-email:
+    post:
+      summary: Confirm the emailed 6-digit code
+      description: Codes expire after 15 minutes and stop working after 5 wrong guesses.
+      operationId: verifyEmail
+      tags: [Auth]
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+      responses:
+        "200":
+          description: Email verified
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          description: Code invalid or expired
+
+  /api/v1/auth/resend-verification:
+    post:
+      summary: Mail a new verification code
+      operationId: resendVerification
+      tags: [Auth]
+      security: [{ bearer: [] }]
+      responses:
+        "200":
+          description: Sent
+        "409":
+          description: Email already verified
+        "429":
+          description: A code was sent less than a minute ago
+        "502":
+          description: The email could not be sent
+
+  /api/v1/auth/forgot-password:
+    post:
+      summary: Mail a password reset code
+      description: Answers 200 whether or not the address has an account.
+      operationId: forgotPassword
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+      responses:
+        "200":
+          description: Accepted
+
+  /api/v1/auth/reset-password:
+    post:
+      summary: Set a new password with the emailed code
+      operationId: resetPassword
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code, password]
+              properties:
+                email:
+                  type: string
+                code:
+                  type: string
+                password:
+                  type: string
+                  minLength: 8
+                  maxLength: 72
+      responses:
+        "200":
+          description: Password changed
+        "400":
+          description: Code invalid or expired, or password out of range
+
   /api/v1/auth/me:
     get:
       summary: Get current user
@@ -946,6 +1036,9 @@ components:
           type: string
         name:
           type: string
+        email_verified:
+          type: boolean
+          description: False until the emailed code is confirmed. Until then every endpoint except the auth ones answers 403 `email_not_verified`.
         created_at:
           type: string
           format: date-time

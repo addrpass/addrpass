@@ -40,6 +40,20 @@ func main() {
 
 	app := router.New(cfg, pool, router.Options{})
 
+	// Remove accounts that never verified their email, hourly.
+	go func() {
+		for {
+			purgeCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			if n, err := app.Auth.PurgeUnverified(purgeCtx); err != nil {
+				log.Printf("purge unverified accounts: %v", err)
+			} else if n > 0 {
+				log.Printf("Removed %d unverified accounts", n)
+			}
+			cancel()
+			time.Sleep(time.Hour)
+		}
+	}()
+
 	// Server
 	srv := &http.Server{
 		Addr:         ":" + cfg.Port,
