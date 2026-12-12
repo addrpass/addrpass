@@ -1,0 +1,30 @@
+{
+  "name": "addrpass-e2e",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "setup": "npm ci --prefix ../packages/sdk-js && npm run build --prefix ../packages/sdk-js && npm ci --prefix ../apps/web && npm ci && playwright install chromium",
+    "test": "playwright test",
+    "test:ui": "playwright test --ui",
+    "test:gaps": "playwright test --grep @gap",
+    "typecheck": "tsc --noEmit",
+    "report": "playwright show-report results/html"
+  },
+  "devDependencies": {
+    "@addrpass/sdk": "file:../packages/sdk-js",
+    "@playwright/test": "1.65.0",
+    "@types/node": "^22.0.0",
+    "@types/pngjs": "^6.0.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.25.12",
+    "jsqr": "^1.4.0",
+    "pngjs": "^7.0.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "^5.7.0"
+  }
+}

@@ -106,6 +106,7 @@ apps/
   web/              Next.js frontend (landing, dashboard, auth, consent)
 packages/
   sdk-js/           @addrpass/sdk — npm package (MIT)
+e2e/                End-to-end tests (Playwright): see e2e/README.md
 docker/
   docker-compose.yml
 ```
