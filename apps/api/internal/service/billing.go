@@ -130,48 +130,141 @@ type UsageRecord struct {
 	Resolutions int    `json:"resolutions"`
 }
 
+// Returned when a plan's address or pass allowance is used up.
+var (
+	ErrAddressLimit = errors.New("address limit reached for your plan")
+	ErrShareLimit   = errors.New("pass limit reached for your plan")
+)
+
+// planConfig returns the limits of a plan. A plan this table does not know is
+// held to the free limits, never treated as unlimited.
+func planConfig(plan string) PlanConfig {
+	if cfg, ok := PlanLimits[plan]; ok {
+		return cfg
+	}
+	return PlanLimits["free"]
+}
+
+// userPlanConfig reads the limits of the user's plan. With lock the user row
+// is locked (FOR UPDATE), so two creations by the same account cannot both
+// pass a count check taken before either has inserted.
+func userPlanConfig(ctx context.Context, q querier, userID string, lock bool) (PlanConfig, error) {
+	query := `SELECT plan FROM users WHERE id = $1`
+	if lock {
+		query += ` FOR UPDATE`
+	}
+	var plan string
+	if err := q.QueryRow(ctx, query, userID).Scan(&plan); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return PlanConfig{}, ErrUserNotFound
+		}
+		return PlanConfig{}, err
+	}
+	return planConfig(plan), nil
+}
+
+// countAddresses is what counts against the address allowance: every stored address.
+func countAddresses(ctx context.Context, q querier, userID string) (int, error) {
+	var n int
+	err := q.QueryRow(ctx, `SELECT COUNT(*) FROM addresses WHERE user_id = $1`, userID).Scan(&n)
+	return n, err
+}
+
+// countShares is what counts against the pass allowance: shares that have not
+// been revoked, including the ones created through the OAuth consent flow.
+func countShares(ctx context.Context, q querier, userID string) (int, error) {
+	var n int
+	err := q.QueryRow(ctx, `SELECT COUNT(*) FROM shares WHERE user_id = $1 AND active = TRUE`, userID).Scan(&n)
+	return n, err
+}
+
+// addressAllowance returns ErrAddressLimit when the user's plan has no room
+// for another address. Any failure to find out is an error: the check fails closed.
+func addressAllowance(ctx context.Context, q querier, userID string, lock bool) error {
+	cfg, err := userPlanConfig(ctx, q, userID, lock)
+	if err != nil {
+		return err
+	}
+	if cfg.Addresses < 0 {
+		return nil
+	}
+	n, err := countAddresses(ctx, q, userID)
+	if err != nil {
+		return err
+	}
+	if n >= cfg.Addresses {
+		return ErrAddressLimit
+	}
+	return nil
+}
+
+// shareAllowance is addressAllowance for passes (shares).
+func shareAllowance(ctx context.Context, q querier, userID string, lock bool) error {
+	cfg, err := userPlanConfig(ctx, q, userID, lock)
+	if err != nil {
+		return err
+	}
+	if cfg.Shares < 0 {
+		return nil
+	}
+	n, err := countShares(ctx, q, userID)
+	if err != nil {
+		return err
+	}
+	if n >= cfg.Shares {
+		return ErrShareLimit
+	}
+	return nil
+}
+
 // CheckAddressLimit checks if the user can create another address.
 func (s *BillingService) CheckAddressLimit(ctx context.Context, userID string) (bool, error) {
-	var plan string
-	var count int
-	err := s.db.QueryRow(ctx, `SELECT plan FROM users WHERE id = $1`, userID).Scan(&plan)
-	if err != nil {
-		return true, nil
+	err := addressAllowance(ctx, s.db, userID, false)
+	if errors.Is(err, ErrAddressLimit) {
+		return false, nil
 	}
-
-	config, ok := PlanLimits[plan]
-	if !ok || config.Addresses < 0 {
-		return true, nil
-	}
-
-	err = s.db.QueryRow(ctx, `SELECT COUNT(*) FROM addresses WHERE user_id = $1`, userID).Scan(&count)
-	if err != nil {
-		return true, nil
-	}
-
-	return count < config.Addresses, nil
+	return err == nil, err
 }
 
 // CheckShareLimit checks if the user can create another share.
 func (s *BillingService) CheckShareLimit(ctx context.Context, userID string) (bool, error) {
-	var plan string
-	var count int
-	err := s.db.QueryRow(ctx, `SELECT plan FROM users WHERE id = $1`, userID).Scan(&plan)
+	err := shareAllowance(ctx, s.db, userID, false)
+	if errors.Is(err, ErrShareLimit) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Allowance is how much of the plan's address and pass allowance is in use.
+// A limit of -1 means unlimited.
+type Allowance struct {
+	AddressesUsed  int
+	AddressesLimit int
+	SharesUsed     int
+	SharesLimit    int
+}
+
+// GetAllowance counts the user's addresses and passes the same way the limit
+// checks do.
+func (s *BillingService) GetAllowance(ctx context.Context, userID string) (*Allowance, error) {
+	cfg, err := userPlanConfig(ctx, s.db, userID, false)
 	if err != nil {
-		return true, nil
+		return nil, err
 	}
-
-	config, ok := PlanLimits[plan]
-	if !ok || config.Shares < 0 {
-		return true, nil
+	a := Allowance{AddressesLimit: cfg.Addresses, SharesLimit: cfg.Shares}
+	if a.AddressesLimit < 0 {
+		a.AddressesLimit = -1
 	}
-
-	err = s.db.QueryRow(ctx, `SELECT COUNT(*) FROM shares WHERE user_id = $1 AND active = TRUE`, userID).Scan(&count)
-	if err != nil {
-		return true, nil
+	if a.SharesLimit < 0 {
+		a.SharesLimit = -1
 	}
-
-	return count < config.Shares, nil
+	if a.AddressesUsed, err = countAddresses(ctx, s.db, userID); err != nil {
+		return nil, err
+	}
+	if a.SharesUsed, err = countShares(ctx, s.db, userID); err != nil {
+		return nil, err
+	}
+	return &a, nil
 }
 
 // UpdatePlan updates a user's plan and resolution limit.

@@ -51,6 +51,8 @@ func (h *ShareHandler) Create(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "pin must be between 4 and 64 characters")
 		case errors.Is(err, service.ErrInvalidShare):
 			writeError(w, http.StatusBadRequest, "invalid access_type or scope")
+		case errors.Is(err, service.ErrShareLimit):
+			writeError(w, http.StatusPaymentRequired, "pass limit reached for your plan")
 		default:
 			writeError(w, http.StatusInternalServerError, "failed to create share")
 		}
@@ -203,4 +205,18 @@ func (h *ShareHandler) AccessLogs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, logs)
+}
+
+// Activity — the caller's most recent access log entries across all shares.
+// GET /api/v1/activity?limit=N
+func (h *ShareHandler) Activity(w http.ResponseWriter, r *http.Request) {
+	userID := middleware.GetUserID(r.Context())
+
+	entries, err := h.shares.ListActivity(r.Context(), userID, queryLimit(r, 50, 200))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to get activity")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, entries)
 }

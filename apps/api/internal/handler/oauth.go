@@ -48,6 +48,42 @@ func (h *OAuthHandler) CreateApp(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, resp)
 }
 
+// ListApps — lists the OAuth apps of a business the caller owns (protected)
+func (h *OAuthHandler) ListApps(w http.ResponseWriter, r *http.Request) {
+	userID := middleware.GetUserID(r.Context())
+	businessID := chi.URLParam(r, "businessId")
+
+	apps, err := h.oauth.ListApps(r.Context(), userID, businessID)
+	if err != nil {
+		if errors.Is(err, service.ErrBusinessNotFound) {
+			writeError(w, http.StatusNotFound, "business not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to list OAuth apps")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, apps)
+}
+
+// RevokeApp — deactivates an OAuth app (protected)
+func (h *OAuthHandler) RevokeApp(w http.ResponseWriter, r *http.Request) {
+	userID := middleware.GetUserID(r.Context())
+	appID := chi.URLParam(r, "appId")
+
+	err := h.oauth.RevokeApp(r.Context(), userID, appID)
+	if err != nil {
+		if errors.Is(err, service.ErrOAuthAppNotFound) {
+			writeError(w, http.StatusNotFound, "OAuth app not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to revoke OAuth app")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{"status": "revoked"})
+}
+
 // Authorize — returns consent page data (app info + user's addresses).
 // The frontend renders the consent screen using this data.
 // GET /api/v1/oauth/authorize?client_id=X&redirect_uri=Y&scope=Z&state=W
@@ -122,6 +158,8 @@ func (h *OAuthHandler) Consent(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "address not found")
 		case errors.Is(err, service.ErrInvalidScope):
 			writeError(w, http.StatusBadRequest, "invalid scope")
+		case errors.Is(err, service.ErrShareLimit):
+			writeError(w, http.StatusPaymentRequired, "pass limit reached for your plan")
 		default:
 			writeError(w, http.StatusInternalServerError, "failed to create authorization code")
 		}
@@ -163,8 +201,11 @@ func (h *OAuthHandler) Exchange(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "authorization code expired")
 		case errors.Is(err, service.ErrAuthCodeUsed):
 			writeError(w, http.StatusBadRequest, "authorization code already used")
-		case errors.Is(err, service.ErrInvalidClient):
+		case errors.Is(err, service.ErrInvalidClient), errors.Is(err, service.ErrOAuthAppNotFound):
+			// A revoked app is answered like a wrong secret.
 			writeError(w, http.StatusUnauthorized, "invalid client credentials")
+		case errors.Is(err, service.ErrShareLimit):
+			writeError(w, http.StatusPaymentRequired, "pass limit reached for your plan")
 		case errors.Is(err, service.ErrClientMismatch):
 			writeError(w, http.StatusBadRequest, "client_id mismatch")
 		case errors.Is(err, service.ErrRedirectURIMismatch):

@@ -204,6 +204,96 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/User"
+    patch:
+      summary: Update the display name
+      operationId: updateMe
+      tags: [Auth]
+      security: [{ bearer: [] }]
+      description: Works before the email is verified.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+                  description: Surrounding whitespace is trimmed
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "400":
+          description: Name missing or longer than 100 characters
+    delete:
+      summary: Delete the account
+      operationId: deleteMe
+      tags: [Auth]
+      security: [{ bearer: [] }]
+      description: |
+        Removes the user and everything they own: addresses, shares with their access logs,
+        delegations and labels, businesses with their API keys, OAuth apps and labels, webhooks
+        with their deliveries, usage and billing records. Access log entries that the user's
+        businesses left on other people's shares stay, without the business id. Tokens issued to
+        the account stop working. Works before the email is verified.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password:
+                  type: string
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          description: "`password is incorrect`"
+
+  /api/v1/auth/password:
+    post:
+      summary: Change the password
+      operationId: changePassword
+      tags: [Auth]
+      security: [{ bearer: [] }]
+      description: Works before the email is verified. Existing tokens stay valid.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password:
+                  type: string
+                new_password:
+                  type: string
+                  minLength: 8
+                  maxLength: 72
+      responses:
+        "200":
+          description: Password changed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        "400":
+          description: The new password is not 8 to 72 characters
+        "401":
+          description: "`current password is incorrect`"
 
   /api/v1/addresses:
     get:
@@ -260,6 +350,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Address"
+        "402":
+          description: "`address limit reached for your plan`"
 
   /api/v1/addresses/{id}:
     get:
@@ -415,6 +507,8 @@ paths:
                     example: https://addrpass.com/resolve?t=faM9_4ZyBEdv-RKInfgLdk3K
         "400":
           description: Invalid access_type, scope or PIN length
+        "402":
+          description: "`pass limit reached for your plan` (revoked shares do not count)"
         "404":
           description: The address does not exist or is not yours
 
@@ -559,6 +653,32 @@ paths:
                 type: string
                 format: binary
 
+  /api/v1/activity:
+    get:
+      summary: Recent activity across all shares
+      operationId: listActivity
+      tags: [Shares]
+      security: [{ bearer: [] }]
+      description: |
+        The caller's most recent access log entries across every share they own, newest first.
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 200
+      responses:
+        "200":
+          description: Activity entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ActivityEntry"
+
   /api/v1/oauth/token:
     post:
       summary: Obtain a business token
@@ -568,7 +688,8 @@ paths:
         `client_credentials` (API key) returns a business token valid for 1 hour.
         `authorization_code` (consent flow) returns a business token valid for 24 hours plus the
         `share_token` of the `authenticated` share created for the business. Authorization codes
-        are single-use. Business tokens are not accepted on user endpoints.
+        are single-use, can only be exchanged by the OAuth app they were issued to, and stop
+        working when that app is revoked. Business tokens are not accepted on user endpoints.
       requestBody:
         required: true
         content:
@@ -613,7 +734,127 @@ paths:
         "400":
           description: Unsupported grant, or invalid/expired/used code
         "401":
-          description: Invalid client credentials
+          description: Invalid client credentials, or the OAuth app has been revoked
+        "402":
+          description: |
+            authorization_code grant only: `pass limit reached for your plan` (the consenting
+            user has no pass left; the code is not consumed)
+
+  /api/v1/businesses/{businessId}/oauth-apps:
+    get:
+      summary: List the OAuth apps of a business
+      operationId: listOAuthApps
+      tags: [Business]
+      security: [{ bearer: [] }]
+      description: Newest first. The client secret is shown once, when the app is created.
+      parameters:
+        - $ref: "#/components/parameters/BusinessId"
+      responses:
+        "200":
+          description: OAuth app list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OAuthApp"
+        "404":
+          description: "`business not found` (missing, or not owned by the caller)"
+
+  /api/v1/oauth-apps/{appId}/revoke:
+    patch:
+      summary: Revoke an OAuth app
+      operationId: revokeOAuthApp
+      tags: [Business]
+      security: [{ bearer: [] }]
+      description: |
+        Sets `active` to false. A revoked app can no longer open the consent screen, obtain an
+        authorization code or exchange one it already holds.
+      parameters:
+        - name: appId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: revoked
+        "404":
+          description: The app does not exist or is not the caller's
+
+  /api/v1/businesses/{businessId}/labels:
+    get:
+      summary: List the labels a business created
+      operationId: listBusinessLabels
+      tags: [Labels]
+      security: [{ bearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/BusinessId"
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+            minimum: 1
+            maximum: 200
+      responses:
+        "200":
+          description: Labels, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Label"
+        "404":
+          description: "`business not found` (missing, or not owned by the caller)"
+
+  /api/v1/businesses/{businessId}/grants:
+    get:
+      summary: List the delegations a business has received
+      operationId: listBusinessGrants
+      tags: [Delegations]
+      security: [{ bearer: [] }]
+      description: |
+        Every delegation whose recipient (`to_business_id`) is this business, newest first,
+        including revoked and expired ones. Carries the share id but neither the share token nor
+        any address data.
+      parameters:
+        - $ref: "#/components/parameters/BusinessId"
+      responses:
+        "200":
+          description: Delegation list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Delegation"
+        "404":
+          description: "`business not found` (missing, or not owned by the caller)"
+
+  /api/v1/billing/usage:
+    get:
+      summary: Plan and usage of the current user
+      operationId: getUsage
+      tags: [Billing]
+      security: [{ bearer: [] }]
+      responses:
+        "200":
+          description: Usage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Usage"
 
   /api/v1/webhooks:
     get:
@@ -621,6 +862,7 @@ paths:
       operationId: listWebhooks
       tags: [Webhooks]
       security: [{ bearer: [] }]
+      description: The signing `secret` is not part of the list; it is returned once, by create.
       responses:
         "200":
           description: Webhook list
@@ -687,6 +929,39 @@ paths:
       responses:
         "204":
           description: Deleted
+
+  /api/v1/webhooks/{id}/deliveries:
+    get:
+      summary: Recent delivery attempts of a webhook
+      operationId: listWebhookDeliveries
+      tags: [Webhooks]
+      security: [{ bearer: [] }]
+      description: Newest first. Payloads and response bodies are not returned.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+      responses:
+        "200":
+          description: Delivery attempts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/WebhookDelivery"
+        "404":
+          description: "`webhook not found` (missing, or not the caller's)"
 
   /api/v1/delegations:
     post:
@@ -1016,6 +1291,14 @@ components:
       description: Business token from /api/v1/oauth/token (audience `addrpass:business`)
 
   parameters:
+    BusinessId:
+      name: businessId
+      in: path
+      required: true
+      description: A business owned by the caller
+      schema:
+        type: string
+        format: uuid
     LabelReference:
       name: reference
       in: path
@@ -1180,6 +1463,16 @@ components:
           type: string
           format: date-time
 
+    ActivityEntry:
+      allOf:
+        - $ref: "#/components/schemas/AccessLog"
+        - type: object
+          properties:
+            address_id:
+              type: string
+              format: uuid
+              description: The address the share points at
+
     Delegation:
       type: object
       properties:
@@ -1216,6 +1509,14 @@ components:
         created_at:
           type: string
           format: date-time
+        to_business_name:
+          type: string
+          description: Name of the receiving business. Set by the list endpoints only.
+        from_business_name:
+          type: string
+          description: |
+            Name of the delegating business. Set by the list endpoints only, and omitted when the
+            share owner created the delegation.
 
     Label:
       type: object
@@ -1289,6 +1590,7 @@ components:
           type: string
         secret:
           type: string
+          description: Signing secret. Returned only by `POST /api/v1/webhooks`.
         events:
           type: array
           items:
@@ -1305,3 +1607,86 @@ components:
         created_at:
           type: string
           format: date-time
+
+    WebhookDelivery:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        event:
+          type: string
+          enum: [access, scan, delivered]
+        status_code:
+          type: integer
+          nullable: true
+          description: HTTP status the endpoint answered with; null when there was no response
+        success:
+          type: boolean
+        attempted_at:
+          type: string
+          format: date-time
+
+    OAuthApp:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        business_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        logo_url:
+          type: string
+        redirect_uris:
+          type: array
+          items:
+            type: string
+        client_id:
+          type: string
+        active:
+          type: boolean
+          description: False once the app has been revoked
+        created_at:
+          type: string
+          format: date-time
+
+    Usage:
+      type: object
+      properties:
+        plan:
+          type: string
+          enum: [free, pro, business, enterprise]
+        month:
+          type: string
+          example: "2026-03"
+        resolutions_used:
+          type: integer
+        resolutions_limit:
+          type: integer
+          description: -1 means unlimited
+        hard_limit:
+          type: boolean
+          description: True when resolutions past the limit are refused rather than billed
+        addresses_used:
+          type: integer
+        addresses_limit:
+          type: integer
+          description: -1 means unlimited
+        shares_used:
+          type: integer
+          description: Shares that have not been revoked
+        shares_limit:
+          type: integer
+          description: -1 means unlimited
+        history:
+          type: array
+          items:
+            type: object
+            properties:
+              month:
+                type: string
+              resolutions:
+                type: integer

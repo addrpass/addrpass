@@ -83,6 +83,25 @@ func (h *DelegationHandler) ListForShare(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, delegations)
 }
 
+// ListGrants — the delegations one of the caller's businesses has received
+// GET /api/v1/businesses/{businessId}/grants
+func (h *DelegationHandler) ListGrants(w http.ResponseWriter, r *http.Request) {
+	userID := middleware.GetUserID(r.Context())
+	businessID := chi.URLParam(r, "businessId")
+
+	delegations, err := h.delegations.ListForBusiness(r.Context(), userID, businessID)
+	if err != nil {
+		if errors.Is(err, service.ErrBusinessNotFound) {
+			writeError(w, http.StatusNotFound, "business not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to list grants")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, delegations)
+}
+
 // Revoke — share owner revokes a delegation
 func (h *DelegationHandler) Revoke(w http.ResponseWriter, r *http.Request) {
 	userID := middleware.GetUserID(r.Context())

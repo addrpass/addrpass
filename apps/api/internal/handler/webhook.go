@@ -78,3 +78,22 @@ func (h *WebhookHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// Deliveries — recent delivery attempts of one of the caller's webhooks.
+// GET /api/v1/webhooks/{id}/deliveries?limit=N
+func (h *WebhookHandler) Deliveries(w http.ResponseWriter, r *http.Request) {
+	userID := middleware.GetUserID(r.Context())
+	webhookID := chi.URLParam(r, "id")
+
+	deliveries, err := h.webhooks.ListDeliveries(r.Context(), userID, webhookID, queryLimit(r, 20, 100))
+	if err != nil {
+		if errors.Is(err, service.ErrWebhookNotFound) {
+			writeError(w, http.StatusNotFound, "webhook not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to list deliveries")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, deliveries)
+}

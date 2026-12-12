@@ -33,6 +33,36 @@ func scanDelegation(row pgx.Row, d *model.Delegation) error {
 		&d.ExpiresAt, &d.MaxAccesses, &d.AccessCount, &d.Active, &d.Note, &d.CreatedAt)
 }
 
+// delegationListQuery selects delegations together with the names of the
+// businesses on both ends, for the list endpoints.
+const delegationListQuery = `SELECT d.id, d.share_id, COALESCE(d.from_business_id::text, ''), d.to_business_id, d.scope,
+	COALESCE(d.scan_scope, ''), d.expires_at, d.max_accesses, d.access_count, d.active, d.note, d.created_at,
+	tb.name, COALESCE(fb.name, '')
+	FROM delegations d
+	JOIN businesses tb ON tb.id = d.to_business_id
+	LEFT JOIN businesses fb ON fb.id = d.from_business_id`
+
+func (s *DelegationService) list(ctx context.Context, where string, arg string) ([]model.Delegation, error) {
+	rows, err := s.db.Query(ctx,
+		delegationListQuery+` WHERE `+where+` ORDER BY d.created_at DESC, d.id DESC`, arg)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	delegations := []model.Delegation{}
+	for rows.Next() {
+		var d model.Delegation
+		if err := rows.Scan(&d.ID, &d.ShareID, &d.FromBusinessID, &d.ToBusinessID, &d.Scope, &d.ScanScope,
+			&d.ExpiresAt, &d.MaxAccesses, &d.AccessCount, &d.Active, &d.Note, &d.CreatedAt,
+			&d.ToBusinessName, &d.FromBusinessName); err != nil {
+			return nil, err
+		}
+		delegations = append(delegations, d)
+	}
+	return delegations, rows.Err()
+}
+
 type DelegationService struct {
 	db *pgxpool.Pool
 }
@@ -141,22 +171,17 @@ func (s *DelegationService) ListForShare(ctx context.Context, userID, shareID st
 		return nil, ErrShareNotFound
 	}
 
-	rows, err := s.db.Query(ctx,
-		`SELECT `+delegationColumns+` FROM delegations WHERE share_id = $1 ORDER BY created_at DESC, id DESC`, shareID)
-	if err != nil {
+	return s.list(ctx, `d.share_id = $1`, shareID)
+}
+
+// ListForBusiness lists the grants a business has received: the delegations
+// made to it, newest first. The user must own the business. A delegation
+// carries the share's id but neither its token nor any address data.
+func (s *DelegationService) ListForBusiness(ctx context.Context, userID, businessID string) ([]model.Delegation, error) {
+	if err := ownsBusiness(ctx, s.db, userID, businessID); err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	delegations := []model.Delegation{}
-	for rows.Next() {
-		var d model.Delegation
-		if err := scanDelegation(rows, &d); err != nil {
-			return nil, err
-		}
-		delegations = append(delegations, d)
-	}
-	return delegations, rows.Err()
+	return s.list(ctx, `d.to_business_id = $1`, businessID)
 }
 
 // Revoke deactivates a delegation. Only the share owner can do this.

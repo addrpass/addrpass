@@ -76,10 +76,21 @@ func (s *ShareService) Create(ctx context.Context, userID string, req model.Crea
 		return nil, err
 	}
 
+	// The allowance check and the insert share a transaction that holds the
+	// user row, so concurrent requests cannot slip past the plan limit.
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if err := shareAllowance(ctx, tx, userID, true); err != nil {
+		return nil, err
+	}
+
 	// The address must belong to the caller: a share can only ever point at
 	// one of the owner's own addresses.
 	var share model.Share
-	err = scanShare(s.db.QueryRow(ctx,
+	err = scanShare(tx.QueryRow(ctx,
 		`INSERT INTO shares (address_id, user_id, token, access_type, scope, pin_hash, expires_at, max_accesses)
 		 SELECT a.id, a.user_id, $3, $4, $5, $6, $7, $8
 		 FROM addresses a WHERE a.id = $1 AND a.user_id = $2
@@ -90,6 +101,9 @@ func (s *ShareService) Create(ctx context.Context, userID string, req model.Crea
 		if errors.Is(err, pgx.ErrNoRows) || isInvalidInput(err) {
 			return nil, ErrAddressNotFound
 		}
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return &share, nil
@@ -341,6 +355,35 @@ func (s *ShareService) GetAccessLogs(ctx context.Context, userID, shareID string
 		logs = append(logs, l)
 	}
 	return logs, rows.Err()
+}
+
+// ListActivity returns the newest access log entries across every share the
+// user owns, each with the address its share points at.
+func (s *ShareService) ListActivity(ctx context.Context, userID string, limit int) ([]model.ActivityEntry, error) {
+	rows, err := s.db.Query(ctx,
+		`SELECT al.id, al.share_id, al.event, al.outcome, al.reason, al.ip, al.user_agent, al.country,
+		        COALESCE(al.business_id::text, ''), COALESCE(al.business_name, ''), al.courier_id, al.label_reference,
+		        al.access_at, sh.address_id
+		 FROM access_logs al JOIN shares sh ON sh.id = al.share_id
+		 WHERE sh.user_id = $1
+		 ORDER BY al.access_at DESC, al.id DESC LIMIT $2`,
+		userID, limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	entries := []model.ActivityEntry{}
+	for rows.Next() {
+		var e model.ActivityEntry
+		if err := rows.Scan(&e.ID, &e.ShareID, &e.Event, &e.Outcome, &e.Reason, &e.IP, &e.UserAgent, &e.Country,
+			&e.BusinessID, &e.BusinessName, &e.CourierID, &e.LabelReference, &e.AccessAt, &e.AddressID); err != nil {
+			return nil, err
+		}
+		entries = append(entries, e)
+	}
+	return entries, rows.Err()
 }
 
 func generateToken() (string, error) {

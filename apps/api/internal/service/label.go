@@ -165,6 +165,33 @@ func (s *LabelService) Create(ctx context.Context, in CreateLabelInput) (*model.
 	return &label, nil
 }
 
+// ListForBusiness returns the labels created by a business the user owns,
+// newest first.
+func (s *LabelService) ListForBusiness(ctx context.Context, userID, businessID string, limit int) ([]model.Label, error) {
+	if err := ownsBusiness(ctx, s.db, userID, businessID); err != nil {
+		return nil, err
+	}
+
+	rows, err := s.db.Query(ctx,
+		`SELECT `+labelColumns+` FROM labels WHERE business_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2`,
+		businessID, limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	labels := []model.Label{}
+	for rows.Next() {
+		var l model.Label
+		if err := scanLabel(rows, &l); err != nil {
+			return nil, err
+		}
+		labels = append(labels, l)
+	}
+	return labels, rows.Err()
+}
+
 // validateWindow checks a delivery window: both ends set, in order, not
 // already over, and no longer than MaxDeliveryWindow.
 func validateWindow(start, end *time.Time, now time.Time) error {

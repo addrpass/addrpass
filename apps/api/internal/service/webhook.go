@@ -211,9 +211,11 @@ func (s *WebhookService) Create(ctx context.Context, userID string, req model.Cr
 	return &wh, nil
 }
 
+// List returns the user's webhooks. The signing secret is shown once, by
+// Create, and is not part of the list.
 func (s *WebhookService) List(ctx context.Context, userID string) ([]model.Webhook, error) {
 	rows, err := s.db.Query(ctx,
-		`SELECT id, user_id, url, secret, events, active, failure_count, last_triggered_at, created_at
+		`SELECT id, user_id, url, events, active, failure_count, last_triggered_at, created_at
 		 FROM webhooks WHERE user_id = $1 ORDER BY created_at DESC`,
 		userID,
 	)
@@ -225,7 +227,7 @@ func (s *WebhookService) List(ctx context.Context, userID string) ([]model.Webho
 	var webhooks []model.Webhook
 	for rows.Next() {
 		var wh model.Webhook
-		if err := rows.Scan(&wh.ID, &wh.UserID, &wh.URL, &wh.Secret, &wh.Events, &wh.Active, &wh.FailureCount, &wh.LastTriggeredAt, &wh.CreatedAt); err != nil {
+		if err := rows.Scan(&wh.ID, &wh.UserID, &wh.URL, &wh.Events, &wh.Active, &wh.FailureCount, &wh.LastTriggeredAt, &wh.CreatedAt); err != nil {
 			return nil, err
 		}
 		webhooks = append(webhooks, wh)
@@ -245,6 +247,43 @@ func (s *WebhookService) Delete(ctx context.Context, userID, webhookID string) e
 		return ErrWebhookNotFound
 	}
 	return nil
+}
+
+// ListDeliveries returns the most recent delivery attempts of a webhook the
+// user owns, newest first, without payloads or response bodies.
+func (s *WebhookService) ListDeliveries(ctx context.Context, userID, webhookID string, limit int) ([]model.WebhookDelivery, error) {
+	var owned bool
+	err := s.db.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM webhooks WHERE id = $1 AND user_id = $2)`, webhookID, userID,
+	).Scan(&owned)
+	if err != nil && !isInvalidInput(err) {
+		return nil, err
+	}
+	if !owned {
+		return nil, ErrWebhookNotFound
+	}
+
+	// A status code of 0 is how an attempt that got no HTTP response is stored.
+	rows, err := s.db.Query(ctx,
+		`SELECT id, event, NULLIF(status_code, 0), success, attempted_at
+		 FROM webhook_deliveries WHERE webhook_id = $1
+		 ORDER BY attempted_at DESC, id DESC LIMIT $2`,
+		webhookID, limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	deliveries := []model.WebhookDelivery{}
+	for rows.Next() {
+		var d model.WebhookDelivery
+		if err := rows.Scan(&d.ID, &d.Event, &d.StatusCode, &d.Success, &d.AttemptedAt); err != nil {
+			return nil, err
+		}
+		deliveries = append(deliveries, d)
+	}
+	return deliveries, rows.Err()
 }
 
 // Dispatch sends an event to every active webhook of the share owner that

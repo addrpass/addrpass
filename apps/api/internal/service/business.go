@@ -31,6 +31,22 @@ func NewBusinessService(db *pgxpool.Pool, jwtSecret string) *BusinessService {
 	return &BusinessService{db: db, jwtSecret: jwtSecret}
 }
 
+// ownsBusiness returns ErrBusinessNotFound unless the business exists and
+// belongs to the user. Someone else's business looks the same as a missing one.
+func ownsBusiness(ctx context.Context, q querier, userID, businessID string) error {
+	var owned bool
+	err := q.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM businesses WHERE id = $1 AND owner_id = $2)`, businessID, userID,
+	).Scan(&owned)
+	if err != nil && !isInvalidInput(err) {
+		return err
+	}
+	if !owned {
+		return ErrBusinessNotFound
+	}
+	return nil
+}
+
 func (s *BusinessService) CreateBusiness(ctx context.Context, userID string, req model.CreateBusinessRequest) (*model.Business, error) {
 	var biz model.Business
 	err := s.db.QueryRow(ctx,

@@ -4,6 +4,8 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/addrpass/addrpass/apps/api/internal/middleware"
 	"github.com/addrpass/addrpass/apps/api/internal/model"
@@ -82,6 +84,85 @@ func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, user)
+}
+
+// maxNameLength bounds the display name, in characters.
+const maxNameLength = 100
+
+// UpdateMe changes the display name.
+func (h *AuthHandler) UpdateMe(w http.ResponseWriter, r *http.Request) {
+	var req model.UpdateProfileRequest
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Name == nil {
+		writeError(w, http.StatusBadRequest, "name is required")
+		return
+	}
+	name := strings.TrimSpace(*req.Name)
+	if utf8.RuneCountInString(name) > maxNameLength {
+		writeError(w, http.StatusBadRequest, "name must be at most 100 characters")
+		return
+	}
+
+	user, err := h.auth.UpdateName(r.Context(), middleware.GetUserID(r.Context()), name)
+	if err != nil {
+		if errors.Is(err, service.ErrUserNotFound) {
+			writeError(w, http.StatusNotFound, "user not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to update account")
+		return
+	}
+	writeJSON(w, http.StatusOK, user)
+}
+
+// ChangePassword replaces the password of a signed-in user.
+func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	var req model.ChangePasswordRequest
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if len(req.NewPassword) < 8 || len(req.NewPassword) > 72 {
+		writeError(w, http.StatusBadRequest, "password must be 8 to 72 characters")
+		return
+	}
+
+	err := h.auth.ChangePassword(r.Context(), middleware.GetUserID(r.Context()), req.CurrentPassword, req.NewPassword)
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	case errors.Is(err, service.ErrWrongPassword):
+		writeError(w, http.StatusUnauthorized, "current password is incorrect")
+	case errors.Is(err, service.ErrUserNotFound):
+		writeError(w, http.StatusNotFound, "user not found")
+	default:
+		writeError(w, http.StatusInternalServerError, "failed to change password")
+	}
+}
+
+// DeleteMe deletes the account and everything it owns.
+func (h *AuthHandler) DeleteMe(w http.ResponseWriter, r *http.Request) {
+	var req model.DeleteAccountRequest
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	err := h.auth.DeleteAccount(r.Context(), middleware.GetUserID(r.Context()), req.Password)
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, service.ErrWrongPassword):
+		writeError(w, http.StatusUnauthorized, "password is incorrect")
+	case errors.Is(err, service.ErrUserNotFound):
+		writeError(w, http.StatusNotFound, "user not found")
+	default:
+		log.Printf("delete account: %v", err)
+		writeError(w, http.StatusInternalServerError, "failed to delete account")
+	}
 }
 
 // VerifyEmail confirms the six-digit code mailed at registration.

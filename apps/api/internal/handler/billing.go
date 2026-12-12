@@ -23,6 +23,12 @@ func (h *BillingHandler) GetUsage(w http.ResponseWriter, r *http.Request) {
 	usage, _ := h.billing.GetMonthlyUsage(r.Context(), userID)
 	history, _ := h.billing.GetUsageHistory(r.Context(), userID, 6)
 
+	allowance, err := h.billing.GetAllowance(r.Context(), userID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load usage")
+		return
+	}
+
 	config := service.PlanLimits[plan]
 	limit := config.ResolutionsPerMonth
 	if limit < 0 {
@@ -34,6 +40,10 @@ func (h *BillingHandler) GetUsage(w http.ResponseWriter, r *http.Request) {
 		"resolutions_used":  usage,
 		"resolutions_limit": limit,
 		"hard_limit":        config.HardLimit,
+		"addresses_used":    allowance.AddressesUsed,
+		"addresses_limit":   allowance.AddressesLimit,
+		"shares_used":       allowance.SharesUsed,
+		"shares_limit":      allowance.SharesLimit,
 		"history":           history,
 		"month":             service.CurrentMonth(),
 	})

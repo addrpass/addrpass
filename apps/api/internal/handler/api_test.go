@@ -2398,3 +2398,700 @@ func TestRegisterSurvivesMailFailureAndPurge(t *testing.T) {
 		t.Fatal("purged account could still verify")
 	}
 }
+
+// ─── Dashboard endpoints ────────────────────────────────────
+
+// setPlan puts a user on a plan directly, as the billing webhook would.
+func (e *testEnv) setPlan(t *testing.T, userID, plan string) {
+	t.Helper()
+	tag, err := e.pool.Exec(context.Background(), `UPDATE users SET plan = $2 WHERE id = $1`, userID, plan)
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("set plan %s for %s: %v", plan, userID, err)
+	}
+}
+
+func (e *testEnv) exec(t *testing.T, sql string, args ...interface{}) {
+	t.Helper()
+	if _, err := e.pool.Exec(context.Background(), sql, args...); err != nil {
+		t.Fatalf("exec %q: %v", sql, err)
+	}
+}
+
+func expectError(t *testing.T, w *httptest.ResponseRecorder, status int, message, what string) {
+	t.Helper()
+	expectStatus(t, w, status, what)
+	var body struct {
+		Error string `json:"error"`
+	}
+	decode(t, w, &body)
+	if body.Error != message {
+		t.Fatalf("%s: expected error %q, got %q", what, message, body.Error)
+	}
+}
+
+func expectEmptyList(t *testing.T, w *httptest.ResponseRecorder, what string) {
+	t.Helper()
+	expectStatus(t, w, http.StatusOK, what)
+	if got := strings.TrimSpace(w.Body.String()); got != "[]" {
+		t.Fatalf("%s: expected [], got %s", what, got)
+	}
+}
+
+type oauthFixture struct {
+	businessID string
+	app        model.OAuthApp
+	secret     string
+}
+
+const oauthCallback = "https://shop.example.com/callback"
+
+func (e *testEnv) createOAuthApp(t *testing.T, userToken, businessID, name string) oauthFixture {
+	t.Helper()
+	w := e.request("POST", "/api/v1/businesses/"+businessID+"/oauth-apps", model.CreateOAuthAppRequest{
+		Name: name, RedirectURIs: []string{oauthCallback},
+	}, userToken)
+	expectStatus(t, w, http.StatusCreated, "create oauth app")
+	var resp model.CreateOAuthAppResponse
+	decode(t, w, &resp)
+	return oauthFixture{businessID: businessID, app: resp.App, secret: resp.ClientSecret}
+}
+
+func (e *testEnv) consent(userToken, clientID, addressID string) *httptest.ResponseRecorder {
+	return e.request("POST", "/api/v1/oauth/consent", model.ConsentRequest{
+		ClientID: clientID, RedirectURI: oauthCallback, Scope: "delivery", AddressID: addressID,
+	}, userToken)
+}
+
+func (e *testEnv) consentCode(t *testing.T, userToken, clientID, addressID string) string {
+	t.Helper()
+	w := e.consent(userToken, clientID, addressID)
+	expectStatus(t, w, http.StatusOK, "consent")
+	var resp struct {
+		Code string `json:"code"`
+	}
+	decode(t, w, &resp)
+	return resp.Code
+}
+
+func (e *testEnv) exchange(code, clientID, secret string) *httptest.ResponseRecorder {
+	return e.request("POST", "/api/v1/oauth/token", model.TokenExchangeRequest{
+		GrantType: "authorization_code", Code: code, ClientID: clientID, ClientSecret: secret, RedirectURI: oauthCallback,
+	}, "")
+}
+
+func TestActivityFeed(t *testing.T) {
+	env := setupTestEnv(t)
+	token, _ := env.registerUser(t, "activity@example.com", "password123", "Activity")
+	otherToken, _ := env.registerUser(t, "activity-other@example.com", "password123", "Other")
+
+	expectEmptyList(t, env.request("GET", "/api/v1/activity", nil, token), "activity before any access")
+
+	home := env.createAddress(t, token, homeAddress)
+	office := env.createAddress(t, token, model.CreateAddressRequest{Label: "Office", Line1: "1 Work Road", City: "Hamburg", PostCode: "20095", Country: "DE"})
+	first := env.createShare(t, token, model.CreateShareRequest{AddressID: home.ID})
+	second := env.createShare(t, token, model.CreateShareRequest{AddressID: office.ID})
+
+	// Somebody else's share must never show up in the caller's feed.
+	otherAddr := env.createAddress(t, otherToken, homeAddress)
+	otherShare := env.createShare(t, otherToken, model.CreateShareRequest{AddressID: otherAddr.ID})
+	expectStatus(t, env.request("GET", "/api/v1/resolve/"+otherShare.Token, nil, ""), http.StatusOK, "resolve other share")
+
+	for _, sh := range []model.Share{first, second, first} {
+		expectStatus(t, env.request("GET", "/api/v1/resolve/"+sh.Token, nil, ""), http.StatusOK, "resolve")
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	w := env.request("GET", "/api/v1/activity", nil, token)
+	expectStatus(t, w, http.StatusOK, "activity")
+	var entries []model.ActivityEntry
+	decode(t, w, &entries)
+	if len(entries) != 3 {
+		t.Fatalf("expected 3 entries, got %d: %s", len(entries), w.Body.String())
+	}
+	wantShares := []string{first.ID, second.ID, first.ID}
+	wantAddrs := []string{home.ID, office.ID, home.ID}
+	for i, e := range entries {
+		if e.ShareID != wantShares[i] || e.AddressID != wantAddrs[i] {
+			t.Fatalf("entry %d: expected share %s address %s, got %+v", i, wantShares[i], wantAddrs[i], e)
+		}
+		if e.ID == "" || e.Event != model.AccessEventResolve || e.Outcome != model.OutcomeAllowed || e.AccessAt.IsZero() {
+			t.Fatalf("entry %d misses access log fields: %+v", i, e)
+		}
+		if i > 0 && e.AccessAt.After(entries[i-1].AccessAt) {
+			t.Fatalf("entries are not newest first")
+		}
+	}
+	var raw []map[string]interface{}
+	decode(t, w, &raw)
+	if _, ok := raw[0]["address_id"]; !ok {
+		t.Fatalf("activity entry has no address_id: %v", raw[0])
+	}
+
+	w = env.request("GET", "/api/v1/activity?limit=2", nil, token)
+	decode(t, w, &entries)
+	if len(entries) != 2 || entries[1].ShareID != second.ID {
+		t.Fatalf("limit=2: got %d entries", len(entries))
+	}
+	// Out-of-range limits fall back to the default or the cap instead of failing.
+	for _, q := range []string{"0", "-3", "abc", "100000"} {
+		w = env.request("GET", "/api/v1/activity?limit="+q, nil, token)
+		expectStatus(t, w, http.StatusOK, "activity limit="+q)
+		decode(t, w, &entries)
+		if len(entries) != 3 {
+			t.Fatalf("limit=%s: expected 3 entries, got %d", q, len(entries))
+		}
+	}
+
+	w = env.request("GET", "/api/v1/activity", nil, otherToken)
+	decode(t, w, &entries)
+	if len(entries) != 1 || entries[0].ShareID != otherShare.ID {
+		t.Fatalf("other user should see only their own entry, got %+v", entries)
+	}
+	expectStatus(t, env.request("GET", "/api/v1/activity", nil, ""), http.StatusUnauthorized, "activity without token")
+}
+
+func TestUpdateProfileAndChangePassword(t *testing.T) {
+	env := setupTestEnv(t)
+
+	// Both endpoints work before the email is verified.
+	w := env.request("POST", "/api/v1/auth/register", model.RegisterRequest{Email: "profile@example.com", Password: "password123", Name: "Before"}, "")
+	expectStatus(t, w, http.StatusCreated, "register")
+	var reg model.AuthResponse
+	decode(t, w, &reg)
+	token := reg.Token
+
+	w = env.request("PATCH", "/api/v1/auth/me", map[string]string{"name": "  Ada Lovelace  "}, token)
+	expectStatus(t, w, http.StatusOK, "update name")
+	var user model.User
+	decode(t, w, &user)
+	if user.Name != "Ada Lovelace" || user.ID != reg.User.ID || user.Email != "profile@example.com" {
+		t.Fatalf("unexpected user after rename: %+v", user)
+	}
+	w = env.request("GET", "/api/v1/auth/me", nil, token)
+	decode(t, w, &user)
+	if user.Name != "Ada Lovelace" {
+		t.Fatalf("name not stored, got %q", user.Name)
+	}
+
+	expectStatus(t, env.request("PATCH", "/api/v1/auth/me", map[string]string{"name": strings.Repeat("é", 100)}, token), http.StatusOK, "100 character name")
+	expectStatus(t, env.request("PATCH", "/api/v1/auth/me", map[string]string{"name": strings.Repeat("a", 101)}, token), http.StatusBadRequest, "101 character name")
+	expectStatus(t, env.request("PATCH", "/api/v1/auth/me", map[string]string{}, token), http.StatusBadRequest, "missing name")
+	expectStatus(t, env.request("PATCH", "/api/v1/auth/me", map[string]string{"name": "x"}, ""), http.StatusUnauthorized, "rename without token")
+
+	change := func(current, next string) *httptest.ResponseRecorder {
+		return env.request("POST", "/api/v1/auth/password", model.ChangePasswordRequest{CurrentPassword: current, NewPassword: next}, token)
+	}
+	expectError(t, change("not-my-password", "new-password-1"), http.StatusUnauthorized, "current password is incorrect", "wrong current password")
+	expectStatus(t, change("password123", "short"), http.StatusBadRequest, "new password too short")
+	expectStatus(t, change("password123", strings.Repeat("p", 73)), http.StatusBadRequest, "new password too long")
+
+	w = change("password123", "new-password-1")
+	expectStatus(t, w, http.StatusOK, "change password")
+	var status map[string]string
+	decode(t, w, &status)
+	if status["status"] != "ok" {
+		t.Fatalf("expected status ok, got %v", status)
+	}
+	expectStatus(t, env.request("POST", "/api/v1/auth/login", model.LoginRequest{Email: "profile@example.com", Password: "password123"}, ""),
+		http.StatusUnauthorized, "login with old password")
+	expectStatus(t, env.request("POST", "/api/v1/auth/login", model.LoginRequest{Email: "profile@example.com", Password: "new-password-1"}, ""),
+		http.StatusOK, "login with new password")
+}
+
+func TestDeleteAccount(t *testing.T) {
+	env := setupTestEnv(t)
+	token, user := env.registerUser(t, "doomed@example.com", "password123", "Doomed")
+	keeperToken, keeper := env.registerUser(t, "keeper@example.com", "password123", "Keeper")
+
+	// Everything the account owns: an address, a pass, a business with an API
+	// key and an OAuth app, and a webhook with a delivery on record.
+	addr := env.createAddress(t, token, homeAddress)
+	share := env.createShare(t, token, model.CreateShareRequest{AddressID: addr.ID})
+	bizID, bizToken := env.createBusiness(t, token, "DoomedCo")
+	app := env.createOAuthApp(t, token, bizID, "DoomedCo Checkout")
+	w := env.request("POST", "/api/v1/webhooks", model.CreateWebhookRequest{URL: "https://hooks.example.com/doomed"}, token)
+	expectStatus(t, w, http.StatusCreated, "create webhook")
+	var wh model.Webhook
+	decode(t, w, &wh)
+	env.exec(t, `INSERT INTO webhook_deliveries (webhook_id, event, payload, status_code, success) VALUES ($1, 'access', '{}', 200, TRUE)`, wh.ID)
+	// A resolution writes an access log and a usage record; billing events
+	// reference the user without ON DELETE CASCADE.
+	expectStatus(t, env.request("GET", "/api/v1/resolve/"+share.Token, nil, ""), http.StatusOK, "resolve own share")
+	env.exec(t, `INSERT INTO billing_events (user_id, stripe_event_id, event_type) VALUES ($1, 'evt_1', 'invoice.paid')`, user.ID)
+
+	// The business also left traces on another user's data, through foreign
+	// keys that do not cascade: an access log entry, a label, a delegation
+	// and a share created for it by the consent flow.
+	keeperAddr := env.createAddress(t, keeperToken, homeAddress)
+	keeperShare := env.createShare(t, keeperToken, model.CreateShareRequest{AddressID: keeperAddr.ID, AccessType: model.ShareAccessAuthenticated})
+	w = env.request("POST", "/api/v1/delegations", model.CreateDelegationRequest{
+		ShareID: keeperShare.ID, ToBusinessID: bizID, Scope: model.ScopeZone, ScanScope: model.ScopeDelivery,
+	}, keeperToken)
+	expectStatus(t, w, http.StatusCreated, "keeper delegates to DoomedCo")
+	expectStatus(t, env.request("GET", "/api/v1/resolve/"+keeperShare.Token, nil, bizToken), http.StatusOK, "DoomedCo resolves keeper share")
+	expectStatus(t, env.request("POST", "/api/v1/labels", model.CreateLabelRequest{ShareToken: keeperShare.Token}, bizToken), http.StatusCreated, "DoomedCo label")
+	code := env.consentCode(t, keeperToken, app.app.ClientID, keeperAddr.ID)
+	expectStatus(t, env.exchange(code, app.app.ClientID, app.secret), http.StatusOK, "exchange")
+	pendingCode := env.consentCode(t, keeperToken, app.app.ClientID, keeperAddr.ID)
+
+	del := func(password string) *httptest.ResponseRecorder {
+		return env.request("DELETE", "/api/v1/auth/me", model.DeleteAccountRequest{Password: password}, token)
+	}
+	expectError(t, del("wrong-password"), http.StatusUnauthorized, "password is incorrect", "delete with wrong password")
+	expectError(t, del(""), http.StatusUnauthorized, "password is incorrect", "delete without password")
+	if n := env.queryInt(t, `SELECT COUNT(*) FROM users WHERE id = $1`, user.ID); n != 1 {
+		t.Fatal("a refused deletion removed the user")
+	}
+
+	w = del("password123")
+	expectStatus(t, w, http.StatusNoContent, "delete account")
+	if w.Body.Len() != 0 {
+		t.Fatalf("204 with a body: %s", w.Body.String())
+	}
+
+	for what, n := range map[string]int{
+		"users":               env.queryInt(t, `SELECT COUNT(*) FROM users WHERE id = $1`, user.ID),
+		"addresses":           env.queryInt(t, `SELECT COUNT(*) FROM addresses WHERE user_id = $1`, user.ID),
+		"shares":              env.queryInt(t, `SELECT COUNT(*) FROM shares WHERE user_id = $1`, user.ID),
+		"access_logs":         env.queryInt(t, `SELECT COUNT(*) FROM access_logs WHERE share_id = $1`, share.ID),
+		"businesses":          env.queryInt(t, `SELECT COUNT(*) FROM businesses WHERE owner_id = $1 OR id = $2`, user.ID, bizID),
+		"api_keys":            env.queryInt(t, `SELECT COUNT(*) FROM api_keys WHERE business_id = $1`, bizID),
+		"oauth_apps":          env.queryInt(t, `SELECT COUNT(*) FROM oauth_apps WHERE business_id = $1`, bizID),
+		"authorization_codes": env.queryInt(t, `SELECT COUNT(*) FROM authorization_codes WHERE business_id = $1 OR user_id = $2`, bizID, user.ID),
+		"webhooks":            env.queryInt(t, `SELECT COUNT(*) FROM webhooks WHERE user_id = $1`, user.ID),
+		"webhook_deliveries":  env.queryInt(t, `SELECT COUNT(*) FROM webhook_deliveries WHERE webhook_id = $1`, wh.ID),
+		"usage_records":       env.queryInt(t, `SELECT COUNT(*) FROM usage_records WHERE user_id = $1`, user.ID),
+		"billing_events":      env.queryInt(t, `SELECT COUNT(*) FROM billing_events WHERE user_id = $1`, user.ID),
+		"email_codes":         env.queryInt(t, `SELECT COUNT(*) FROM email_codes WHERE user_id = $1`, user.ID),
+		"delegations":         env.queryInt(t, `SELECT COUNT(*) FROM delegations WHERE to_business_id = $1 OR from_business_id = $1`, bizID),
+		"labels":              env.queryInt(t, `SELECT COUNT(*) FROM labels WHERE business_id = $1`, bizID),
+		"business refs":       env.queryInt(t, `SELECT (SELECT COUNT(*) FROM access_logs WHERE business_id = $1) + (SELECT COUNT(*) FROM shares WHERE delegated_to_business_id = $1)`, bizID),
+	} {
+		if n != 0 {
+			t.Errorf("%s: %d rows left after account deletion", what, n)
+		}
+	}
+
+	// The old token is dead everywhere, and the credentials no longer log in.
+	if w = env.request("GET", "/api/v1/auth/me", nil, token); w.Code == http.StatusOK {
+		t.Fatalf("old token still reads the account: %s", w.Body.String())
+	}
+	expectStatus(t, env.request("GET", "/api/v1/addresses", nil, token), http.StatusUnauthorized, "old token on the vault")
+	expectStatus(t, env.request("POST", "/api/v1/auth/login", model.LoginRequest{Email: "doomed@example.com", Password: "password123"}, ""),
+		http.StatusUnauthorized, "login after deletion")
+	if w = env.exchange(pendingCode, app.app.ClientID, app.secret); w.Code == http.StatusOK {
+		t.Fatal("a deleted business exchanged an authorization code")
+	}
+
+	// The other user keeps their data, including the audit trail of what the
+	// deleted business did.
+	if n := env.queryInt(t, `SELECT COUNT(*) FROM users WHERE id = $1`, keeper.ID); n != 1 {
+		t.Fatal("deleting one account removed another")
+	}
+	if n := env.queryInt(t, `SELECT COUNT(*) FROM shares WHERE user_id = $1`, keeper.ID); n != 2 {
+		t.Fatalf("keeper should still have 2 shares, has %d", n)
+	}
+	logs := env.accessLogs(t, keeperToken, keeperShare.ID)
+	if len(logs) != 1 || logs[0].BusinessName != "DoomedCo" || logs[0].BusinessID != "" {
+		t.Fatalf("keeper's audit trail should keep the entry with the business name only, got %+v", logs)
+	}
+	// The email address is free again.
+	expectStatus(t, env.request("POST", "/api/v1/auth/register", model.RegisterRequest{Email: "doomed@example.com", Password: "password123"}, ""),
+		http.StatusCreated, "register again")
+}
+
+func TestOAuthAppListAndRevoke(t *testing.T) {
+	env := setupTestEnv(t)
+	token, _ := env.registerUser(t, "apps@example.com", "password123", "Apps")
+	otherToken, _ := env.registerUser(t, "apps-other@example.com", "password123", "Other")
+	bizID, _ := env.createBusiness(t, token, "ShopMart")
+	otherBizID, _ := env.createBusiness(t, otherToken, "Elsewhere")
+	addr := env.createAddress(t, token, homeAddress)
+
+	expectEmptyList(t, env.request("GET", "/api/v1/businesses/"+bizID+"/oauth-apps", nil, token), "no apps yet")
+
+	first := env.createOAuthApp(t, token, bizID, "Checkout")
+	time.Sleep(5 * time.Millisecond)
+	second := env.createOAuthApp(t, token, bizID, "Mobile")
+	env.createOAuthApp(t, otherToken, otherBizID, "Not Mine")
+
+	w := env.request("GET", "/api/v1/businesses/"+bizID+"/oauth-apps", nil, token)
+	expectStatus(t, w, http.StatusOK, "list apps")
+	var apps []model.OAuthApp
+	decode(t, w, &apps)
+	if len(apps) != 2 || apps[0].ID != second.app.ID || apps[1].ID != first.app.ID {
+		t.Fatalf("expected [Mobile, Checkout] newest first, got %+v", apps)
+	}
+	if !apps[0].Active || apps[1].ClientID != first.app.ClientID || apps[1].BusinessID != bizID || len(apps[1].RedirectURIs) != 1 {
+		t.Fatalf("unexpected app fields: %+v", apps)
+	}
+	if body := w.Body.String(); strings.Contains(body, "secret") || strings.Contains(body, first.secret) || strings.Contains(body, second.secret) {
+		t.Fatalf("app list exposes a secret: %s", body)
+	}
+
+	// Ownership: another user's business and apps look like they do not exist.
+	expectError(t, env.request("GET", "/api/v1/businesses/"+bizID+"/oauth-apps", nil, otherToken), http.StatusNotFound, "business not found", "list apps of someone else's business")
+	expectError(t, env.request("GET", "/api/v1/businesses/not-a-uuid/oauth-apps", nil, token), http.StatusNotFound, "business not found", "list apps of a malformed business id")
+	expectStatus(t, env.request("PATCH", "/api/v1/oauth-apps/"+first.app.ID+"/revoke", nil, otherToken), http.StatusNotFound, "revoke someone else's app")
+	expectStatus(t, env.request("PATCH", "/api/v1/oauth-apps/not-a-uuid/revoke", nil, token), http.StatusNotFound, "revoke a malformed id")
+
+	authorize := func(clientID string) *httptest.ResponseRecorder {
+		return env.request("GET", "/api/v1/oauth/authorize?client_id="+clientID+"&redirect_uri="+url.QueryEscape(oauthCallback), nil, token)
+	}
+	expectStatus(t, authorize(first.app.ClientID), http.StatusOK, "authorize while active")
+	pending := env.consentCode(t, token, first.app.ClientID, addr.ID)
+
+	// A code belongs to the app that asked for it: a sibling app of the same
+	// business cannot redeem it.
+	expectStatus(t, env.exchange(pending, second.app.ClientID, second.secret), http.StatusBadRequest, "exchange by a different app")
+
+	w = env.request("PATCH", "/api/v1/oauth-apps/"+first.app.ID+"/revoke", nil, token)
+	expectStatus(t, w, http.StatusOK, "revoke app")
+	var status map[string]string
+	decode(t, w, &status)
+	if status["status"] != "revoked" {
+		t.Fatalf("expected status revoked, got %v", status)
+	}
+
+	// A revoked app is refused on every path of the consent flow.
+	expectStatus(t, authorize(first.app.ClientID), http.StatusNotFound, "authorize after revoke")
+	expectStatus(t, env.consent(token, first.app.ClientID, addr.ID), http.StatusNotFound, "consent after revoke")
+	expectStatus(t, env.exchange(pending, first.app.ClientID, first.secret), http.StatusUnauthorized, "exchange after revoke")
+	if n := env.queryInt(t, `SELECT COUNT(*) FROM shares WHERE delegated_to_business_id = $1`, bizID); n != 0 {
+		t.Fatalf("a revoked app obtained a share")
+	}
+
+	// The sibling app is unaffected.
+	code := env.consentCode(t, token, second.app.ClientID, addr.ID)
+	expectStatus(t, env.exchange(code, second.app.ClientID, second.secret), http.StatusOK, "exchange by the active app")
+
+	w = env.request("GET", "/api/v1/businesses/"+bizID+"/oauth-apps", nil, token)
+	decode(t, w, &apps)
+	if len(apps) != 2 || !apps[0].Active || apps[1].Active {
+		t.Fatalf("expected Mobile active and Checkout revoked, got %+v", apps)
+	}
+}
+
+func TestWebhookDeliveriesAndSecret(t *testing.T) {
+	env := setupTestEnv(t)
+	token, _ := env.registerUser(t, "deliveries@example.com", "password123", "Deliveries")
+	otherToken, _ := env.registerUser(t, "deliveries-other@example.com", "password123", "Other")
+
+	w := env.request("POST", "/api/v1/webhooks", model.CreateWebhookRequest{URL: "https://hooks.example.com/a"}, token)
+	expectStatus(t, w, http.StatusCreated, "create webhook")
+	var wh model.Webhook
+	decode(t, w, &wh)
+	if wh.Secret == "" {
+		t.Fatal("create must return the signing secret")
+	}
+
+	// The secret is shown once: the list never carries it.
+	w = env.request("GET", "/api/v1/webhooks", nil, token)
+	expectStatus(t, w, http.StatusOK, "list webhooks")
+	if body := w.Body.String(); strings.Contains(body, wh.Secret) || strings.Contains(body, `"secret"`) {
+		t.Fatalf("webhook list exposes the signing secret: %s", body)
+	}
+	var listed []model.Webhook
+	decode(t, w, &listed)
+	if len(listed) != 1 || listed[0].ID != wh.ID || listed[0].URL != wh.URL {
+		t.Fatalf("unexpected webhook list: %+v", listed)
+	}
+
+	path := "/api/v1/webhooks/" + wh.ID + "/deliveries"
+	expectEmptyList(t, env.request("GET", path, nil, token), "no deliveries yet")
+
+	base := time.Now().Add(-time.Hour)
+	insert := func(event string, status interface{}, success bool, at time.Time) {
+		env.exec(t,
+			`INSERT INTO webhook_deliveries (webhook_id, event, payload, status_code, response_body, success, attempted_at)
+			 VALUES ($1, $2, '{"data":{"token":"payload-marker"}}', $3, 'response-marker', $4, $5)`,
+			wh.ID, event, status, success, at)
+	}
+	insert("access", 200, true, base)
+	insert("scan", 500, false, base.Add(time.Minute))
+	insert("delivered", 0, false, base.Add(2*time.Minute)) // no HTTP response
+	insert("access", nil, false, base.Add(3*time.Minute))
+
+	w = env.request("GET", path, nil, token)
+	expectStatus(t, w, http.StatusOK, "list deliveries")
+	if body := w.Body.String(); strings.Contains(body, "payload") || strings.Contains(body, "response") {
+		t.Fatalf("deliveries expose the payload or the response body: %s", body)
+	}
+	var raw []map[string]interface{}
+	decode(t, w, &raw)
+	if len(raw) != 4 {
+		t.Fatalf("expected 4 deliveries, got %d", len(raw))
+	}
+	for _, d := range raw {
+		if len(d) != 5 {
+			t.Fatalf("a delivery must have exactly id, event, status_code, success, attempted_at: %v", d)
+		}
+		for _, k := range []string{"id", "event", "status_code", "success", "attempted_at"} {
+			if _, ok := d[k]; !ok {
+				t.Fatalf("delivery misses %q: %v", k, d)
+			}
+		}
+	}
+	// Newest first; an attempt without an HTTP response has a null status code.
+	if raw[0]["event"] != "access" || raw[0]["status_code"] != nil || raw[0]["success"] != false {
+		t.Fatalf("unexpected newest delivery: %v", raw[0])
+	}
+	if raw[1]["event"] != "delivered" || raw[1]["status_code"] != nil {
+		t.Fatalf("a stored status of 0 should read as null: %v", raw[1])
+	}
+	if raw[2]["status_code"] != float64(500) || raw[2]["success"] != false {
+		t.Fatalf("unexpected failed delivery: %v", raw[2])
+	}
+	if raw[3]["status_code"] != float64(200) || raw[3]["success"] != true || raw[3]["event"] != "access" {
+		t.Fatalf("unexpected oldest delivery: %v", raw[3])
+	}
+
+	w = env.request("GET", path+"?limit=1", nil, token)
+	decode(t, w, &raw)
+	if len(raw) != 1 {
+		t.Fatalf("limit=1: got %d deliveries", len(raw))
+	}
+
+	expectError(t, env.request("GET", path, nil, otherToken), http.StatusNotFound, "webhook not found", "someone else's webhook")
+	expectStatus(t, env.request("GET", "/api/v1/webhooks/00000000-0000-0000-0000-000000000000/deliveries", nil, token), http.StatusNotFound, "unknown webhook")
+	expectStatus(t, env.request("GET", "/api/v1/webhooks/not-a-uuid/deliveries", nil, token), http.StatusNotFound, "malformed webhook id")
+}
+
+func TestBusinessLabelsAndGrants(t *testing.T) {
+	env := setupTestEnv(t)
+	f := setupDelivery(t, env)
+	// setupDelivery does not keep the admins' user tokens.
+	login := func(email string) string {
+		w := env.request("POST", "/api/v1/auth/login", model.LoginRequest{Email: email, Password: "password123"}, "")
+		expectStatus(t, w, http.StatusOK, "login "+email)
+		var resp model.AuthResponse
+		decode(t, w, &resp)
+		return resp.Token
+	}
+	carrierAdmin, retailerAdmin, otherAdmin := login("carrier@example.com"), login("retailer@example.com"), login("other@example.com")
+
+	labelsPath := "/api/v1/businesses/" + f.carrierID + "/labels"
+	expectEmptyList(t, env.request("GET", labelsPath, nil, carrierAdmin), "no labels yet")
+
+	first := f.createLabel(t, time.Hour)
+	time.Sleep(5 * time.Millisecond)
+	second := f.createLabel(t, 2*time.Hour)
+	// A label the owner prints for themselves belongs to no business.
+	expectStatus(t, env.request("POST", "/api/v1/labels", model.CreateLabelRequest{ShareID: f.share.ID}, f.ownerToken), http.StatusCreated, "owner label")
+
+	w := env.request("GET", labelsPath, nil, carrierAdmin)
+	expectStatus(t, w, http.StatusOK, "list labels")
+	var labels []model.Label
+	decode(t, w, &labels)
+	if len(labels) != 2 || labels[0].ID != second.ID || labels[1].ID != first.ID {
+		t.Fatalf("expected the carrier's two labels newest first, got %+v", labels)
+	}
+	if labels[1].ReferenceCode != first.ReferenceCode || labels[1].BusinessID != f.carrierID || labels[1].ShareID != f.share.ID || labels[1].WindowStart == nil {
+		t.Fatalf("unexpected label: %+v", labels[1])
+	}
+	if body := w.Body.String(); strings.Contains(body, f.share.Token) || strings.Contains(body, "Vault Street") {
+		t.Fatalf("label list exposes the token or the address: %s", body)
+	}
+	w = env.request("GET", labelsPath+"?limit=1", nil, carrierAdmin)
+	decode(t, w, &labels)
+	if len(labels) != 1 || labels[0].ID != second.ID {
+		t.Fatalf("limit=1: got %+v", labels)
+	}
+	expectEmptyList(t, env.request("GET", "/api/v1/businesses/"+f.retailerID+"/labels", nil, retailerAdmin), "retailer created no labels")
+	expectError(t, env.request("GET", labelsPath, nil, otherAdmin), http.StatusNotFound, "business not found", "labels of someone else's business")
+	expectError(t, env.request("GET", labelsPath, nil, f.ownerToken), http.StatusNotFound, "business not found", "labels seen by the share owner")
+	expectStatus(t, env.request("GET", labelsPath, nil, f.carrierToken), http.StatusUnauthorized, "labels with a business token")
+
+	// Grants: what each business has been given.
+	grantsPath := "/api/v1/businesses/" + f.carrierID + "/grants"
+	w = env.request("GET", grantsPath, nil, carrierAdmin)
+	expectStatus(t, w, http.StatusOK, "carrier grants")
+	var grants []model.Delegation
+	decode(t, w, &grants)
+	if len(grants) != 1 {
+		t.Fatalf("expected one grant for the carrier, got %+v", grants)
+	}
+	g := grants[0]
+	if g.ShareID != f.share.ID || g.ToBusinessID != f.carrierID || g.FromBusinessID != f.retailerID ||
+		g.ToBusinessName != "SwiftParcel" || g.FromBusinessName != "ShopMart" ||
+		g.Scope != model.ScopeZone || g.ScanScope != model.ScopeDelivery || !g.Active || g.Note != "order #1001" {
+		t.Fatalf("unexpected carrier grant: %+v", g)
+	}
+	if body := w.Body.String(); strings.Contains(body, f.share.Token) || strings.Contains(body, "Vault Street") || strings.Contains(body, "Berlin") {
+		t.Fatalf("grants expose the share token or address data: %s", body)
+	}
+
+	// A second, newer grant comes first; one made by the owner has no sender.
+	time.Sleep(5 * time.Millisecond)
+	w = env.request("POST", "/api/v1/delegations", model.CreateDelegationRequest{ShareID: f.share.ID, ToBusinessID: f.carrierID, Scope: model.ScopeVerify}, f.ownerToken)
+	expectStatus(t, w, http.StatusCreated, "owner delegates to carrier")
+	w = env.request("GET", grantsPath, nil, carrierAdmin)
+	grants = nil // decoding into a used slice would keep omitted fields
+	decode(t, w, &grants)
+	if len(grants) != 2 || grants[0].Scope != model.ScopeVerify || grants[0].FromBusinessID != "" || grants[0].FromBusinessName != "" || grants[1].ID != g.ID {
+		t.Fatalf("expected the owner's grant first, got %+v", grants)
+	}
+	var raw []map[string]interface{}
+	decode(t, w, &raw)
+	if _, ok := raw[0]["from_business_name"]; ok {
+		t.Fatalf("from_business_name should be omitted for an owner grant: %v", raw[0])
+	}
+
+	expectEmptyList(t, env.request("GET", "/api/v1/businesses/"+f.otherID+"/grants", nil, otherAdmin), "a business without grants")
+	expectError(t, env.request("GET", grantsPath, nil, otherAdmin), http.StatusNotFound, "business not found", "grants of someone else's business")
+	expectError(t, env.request("GET", grantsPath, nil, f.ownerToken), http.StatusNotFound, "business not found", "grants seen by the share owner")
+	expectStatus(t, env.request("GET", "/api/v1/businesses/not-a-uuid/grants", nil, carrierAdmin), http.StatusNotFound, "malformed business id")
+
+	// The owner's view of the share's delegations carries the same names.
+	w = env.request("GET", "/api/v1/shares/"+f.share.ID+"/delegations", nil, f.ownerToken)
+	expectStatus(t, w, http.StatusOK, "delegations of the share")
+	var delegations []model.Delegation
+	decode(t, w, &delegations)
+	if len(delegations) != 3 {
+		t.Fatalf("expected 3 delegations, got %d", len(delegations))
+	}
+	byTo := map[string]model.Delegation{}
+	for _, d := range delegations {
+		byTo[d.ToBusinessID+"/"+d.FromBusinessID] = d
+	}
+	if d := byTo[f.retailerID+"/"]; d.ToBusinessName != "ShopMart" || d.FromBusinessName != "" {
+		t.Fatalf("owner -> retailer delegation names: %+v", d)
+	}
+	if d := byTo[f.carrierID+"/"+f.retailerID]; d.ToBusinessName != "SwiftParcel" || d.FromBusinessName != "ShopMart" {
+		t.Fatalf("retailer -> carrier delegation names: %+v", d)
+	}
+}
+
+func TestBillingUsageReportsAllowance(t *testing.T) {
+	env := setupTestEnv(t)
+	token, user := env.registerUser(t, "usage@example.com", "password123", "Usage")
+
+	usage := func() map[string]interface{} {
+		t.Helper()
+		w := env.request("GET", "/api/v1/billing/usage", nil, token)
+		expectStatus(t, w, http.StatusOK, "usage")
+		var m map[string]interface{}
+		decode(t, w, &m)
+		return m
+	}
+	expect := func(m map[string]interface{}, want map[string]float64) {
+		t.Helper()
+		for k, v := range want {
+			if m[k] != v {
+				t.Fatalf("%s: expected %v, got %v (%v)", k, v, m[k], m)
+			}
+		}
+	}
+
+	expect(usage(), map[string]float64{"addresses_used": 0, "addresses_limit": 3, "shares_used": 0, "shares_limit": 10, "resolutions_limit": 50})
+
+	addr := env.createAddress(t, token, homeAddress)
+	env.createAddress(t, token, homeAddress)
+	keep := env.createShare(t, token, model.CreateShareRequest{AddressID: addr.ID})
+	revoked := env.createShare(t, token, model.CreateShareRequest{AddressID: addr.ID})
+	expectStatus(t, env.request("PATCH", "/api/v1/shares/"+revoked.ID+"/revoke", nil, token), http.StatusOK, "revoke")
+	_ = keep
+
+	// Revoked passes do not count, exactly as in the limit check.
+	m := usage()
+	expect(m, map[string]float64{"addresses_used": 2, "addresses_limit": 3, "shares_used": 1, "shares_limit": 10})
+	if m["plan"] != "free" || m["hard_limit"] != true {
+		t.Fatalf("existing usage fields changed: %v", m)
+	}
+
+	env.setPlan(t, user.ID, "pro")
+	expect(usage(), map[string]float64{"addresses_used": 2, "addresses_limit": -1, "shares_used": 1, "shares_limit": -1})
+}
+
+func TestPlanLimitsAreEnforced(t *testing.T) {
+	env := setupTestEnv(t)
+	token, user := env.registerUser(t, "limits@example.com", "password123", "Limits")
+	otherToken, _ := env.registerUser(t, "limits-shop@example.com", "password123", "Shop")
+	bizID, _ := env.createBusiness(t, otherToken, "ShopMart")
+	app := env.createOAuthApp(t, otherToken, bizID, "Checkout")
+
+	newAddress := func() *httptest.ResponseRecorder {
+		return env.request("POST", "/api/v1/addresses", homeAddress, token)
+	}
+	var addr model.Address
+	for i := 0; i < 3; i++ {
+		w := newAddress()
+		expectStatus(t, w, http.StatusCreated, fmt.Sprintf("address %d", i+1))
+		decode(t, w, &addr)
+	}
+	expectError(t, newAddress(), http.StatusPaymentRequired, "address limit reached for your plan", "4th address on the free plan")
+	if n := env.queryInt(t, `SELECT COUNT(*) FROM addresses WHERE user_id = $1`, user.ID); n != 3 {
+		t.Fatalf("expected 3 addresses, got %d", n)
+	}
+
+	newShare := func() *httptest.ResponseRecorder {
+		return env.request("POST", "/api/v1/shares", model.CreateShareRequest{AddressID: addr.ID}, token)
+	}
+	var last model.Share
+	for i := 0; i < 9; i++ {
+		last = env.createShare(t, token, model.CreateShareRequest{AddressID: addr.ID})
+	}
+
+	// The consent flow creates a pass too. With one left the user can consent
+	// twice, but only the first code turns into a share.
+	codeA := env.consentCode(t, token, app.app.ClientID, addr.ID)
+	codeB := env.consentCode(t, token, app.app.ClientID, addr.ID)
+	expectStatus(t, env.exchange(codeA, app.app.ClientID, app.secret), http.StatusOK, "exchange for the 10th pass")
+	expectError(t, env.exchange(codeB, app.app.ClientID, app.secret), http.StatusPaymentRequired, "pass limit reached for your plan", "exchange past the limit")
+
+	expectError(t, newShare(), http.StatusPaymentRequired, "pass limit reached for your plan", "11th pass on the free plan")
+	expectError(t, env.consent(token, app.app.ClientID, addr.ID), http.StatusPaymentRequired, "pass limit reached for your plan", "consent at the limit")
+	if n := env.queryInt(t, `SELECT COUNT(*) FROM shares WHERE user_id = $1`, user.ID); n != 10 {
+		t.Fatalf("expected 10 shares, got %d", n)
+	}
+
+	// Revoking a pass frees a slot; the refused exchange did not burn its code.
+	expectStatus(t, env.request("PATCH", "/api/v1/shares/"+last.ID+"/revoke", nil, token), http.StatusOK, "revoke")
+	expectStatus(t, env.exchange(codeB, app.app.ClientID, app.secret), http.StatusOK, "exchange after a slot was freed")
+	expectStatus(t, newShare(), http.StatusPaymentRequired, "full again")
+
+	// Deleting an address frees an address slot.
+	spare := env.queryInt(t, `SELECT COUNT(*) FROM addresses WHERE user_id = $1 AND id <> $2`, user.ID, addr.ID)
+	if spare != 2 {
+		t.Fatalf("expected 2 spare addresses, got %d", spare)
+	}
+	env.exec(t, `DELETE FROM addresses WHERE id = (SELECT id FROM addresses WHERE user_id = $1 AND id <> $2 LIMIT 1)`, user.ID, addr.ID)
+	expectStatus(t, newAddress(), http.StatusCreated, "address after one was deleted")
+	expectStatus(t, newAddress(), http.StatusPaymentRequired, "address limit again")
+
+	// A paid plan has no cap on either.
+	env.setPlan(t, user.ID, "pro")
+	expectStatus(t, newAddress(), http.StatusCreated, "4th address on pro")
+	expectStatus(t, newShare(), http.StatusCreated, "11th pass on pro")
+	expectStatus(t, env.consent(token, app.app.ClientID, addr.ID), http.StatusOK, "consent on pro")
+}
+
+func TestPlanLimitHoldsUnderConcurrency(t *testing.T) {
+	env := setupTestEnv(t)
+	token, user := env.registerUser(t, "race@example.com", "password123", "Race")
+
+	var wg sync.WaitGroup
+	codes := make([]int, 8)
+	for i := range codes {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			codes[i] = env.request("POST", "/api/v1/addresses", homeAddress, token).Code
+		}(i)
+	}
+	wg.Wait()
+
+	created := 0
+	for _, c := range codes {
+		switch c {
+		case http.StatusCreated:
+			created++
+		case http.StatusPaymentRequired:
+		default:
+			t.Fatalf("unexpected status %d", c)
+		}
+	}
+	if n := env.queryInt(t, `SELECT COUNT(*) FROM addresses WHERE user_id = $1`, user.ID); created != 3 || n != 3 {
+		t.Fatalf("expected exactly 3 addresses, got %d created and %d stored", created, n)
+	}
+}

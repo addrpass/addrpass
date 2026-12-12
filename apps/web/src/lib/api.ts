@@ -6,6 +6,13 @@ type FetchOptions = {
   token?: string;
 };
 
+/** An API refusal. `status` lets callers tell "signed out" from "try again later". */
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
+
 async function apiFetch<T>(path: string, opts: FetchOptions = {}): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -22,7 +29,7 @@ async function apiFetch<T>(path: string, opts: FetchOptions = {}): Promise<T> {
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));
-    throw new Error(err.error || "Request failed");
+    throw new ApiError(res.status === 429 ? "Too many requests. Wait a minute and try again." : err.error || "Request failed", res.status);
   }
 
   if (res.status === 204) return {} as T;
@@ -234,4 +241,196 @@ export function passURL(shareToken: string) {
 // QR Code URL
 export function getQRCodeURL(shareToken: string) {
   return `${API_URL}/api/v1/qr/${shareToken}`;
+}
+
+export function updateAddress(token: string, id: string, data: Partial<CreateAddressInput>) {
+  return apiFetch<Address>(`/api/v1/addresses/${id}`, { method: "PUT", body: data, token });
+}
+
+// Activity across every pass of the signed-in user
+export type Activity = AccessLog & { address_id: string };
+
+export function listActivity(token: string, limit = 50) {
+  return apiFetch<Activity[]>(`/api/v1/activity?limit=${limit}`, { token });
+}
+
+// Account
+export function updateName(token: string, name: string) {
+  return apiFetch<User>("/api/v1/auth/me", { method: "PATCH", body: { name }, token });
+}
+
+export function changePassword(token: string, currentPassword: string, newPassword: string) {
+  return apiFetch<{ status: string }>("/api/v1/auth/password", {
+    method: "POST",
+    body: { current_password: currentPassword, new_password: newPassword },
+    token,
+  });
+}
+
+export function deleteAccount(token: string, password: string) {
+  return apiFetch<void>("/api/v1/auth/me", { method: "DELETE", body: { password }, token });
+}
+
+// Plan and usage. A limit of -1 means unlimited.
+export type Usage = {
+  plan: string;
+  month: string;
+  resolutions_used: number;
+  resolutions_limit: number;
+  hard_limit: boolean;
+  addresses_used: number;
+  addresses_limit: number;
+  shares_used: number;
+  shares_limit: number;
+  history: { month: string; resolutions: number }[] | null;
+};
+
+export function getUsage(token: string) {
+  return apiFetch<Usage>("/api/v1/billing/usage", { token });
+}
+
+// Delegations: a business holding access to a pass
+export type Delegation = {
+  id: string;
+  share_id: string;
+  from_business_id?: string;
+  from_business_name?: string;
+  to_business_id: string;
+  to_business_name?: string;
+  scope: ShareScope;
+  scan_scope?: ShareScope;
+  expires_at?: string | null;
+  max_accesses?: number | null;
+  access_count: number;
+  active: boolean;
+  note?: string;
+  created_at: string;
+};
+
+export function listDelegations(token: string, shareId: string) {
+  return apiFetch<Delegation[]>(`/api/v1/shares/${shareId}/delegations`, { token });
+}
+
+export function createDelegation(token: string, data: { share_id: string; to_business_id: string; scope: ShareScope; note?: string }) {
+  return apiFetch<Delegation>("/api/v1/delegations", { method: "POST", body: data, token });
+}
+
+export function revokeDelegation(token: string, id: string) {
+  return apiFetch<void>(`/api/v1/delegations/${id}/revoke`, { method: "PATCH", token });
+}
+
+// Businesses
+export type Business = { id: string; name: string; owner_id: string; created_at: string };
+
+export function listBusinesses(token: string) {
+  return apiFetch<Business[]>("/api/v1/businesses", { token });
+}
+
+export function createBusiness(token: string, name: string) {
+  return apiFetch<Business>("/api/v1/businesses", { method: "POST", body: { name }, token });
+}
+
+export function listGrants(token: string, businessId: string) {
+  return apiFetch<Delegation[]>(`/api/v1/businesses/${businessId}/grants`, { token });
+}
+
+// API keys
+export type APIKey = {
+  id: string;
+  business_id: string;
+  client_id: string;
+  name: string;
+  scopes: string[];
+  rate_limit_per_hour: number;
+  active: boolean;
+  last_used_at?: string | null;
+  created_at: string;
+};
+
+export function listAPIKeys(token: string, businessId: string) {
+  return apiFetch<APIKey[]>(`/api/v1/businesses/${businessId}/api-keys`, { token });
+}
+
+export function createAPIKey(token: string, businessId: string, data: { name: string; scopes: string[] }) {
+  return apiFetch<{ api_key: APIKey; client_secret: string }>(`/api/v1/businesses/${businessId}/api-keys`, { method: "POST", body: data, token });
+}
+
+export function revokeAPIKey(token: string, keyId: string) {
+  return apiFetch<void>(`/api/v1/api-keys/${keyId}/revoke`, { method: "PATCH", token });
+}
+
+// OAuth apps
+export type OAuthApp = {
+  id: string;
+  business_id: string;
+  name: string;
+  logo_url?: string;
+  redirect_uris: string[];
+  client_id: string;
+  active: boolean;
+  created_at: string;
+};
+
+export function listOAuthApps(token: string, businessId: string) {
+  return apiFetch<OAuthApp[]>(`/api/v1/businesses/${businessId}/oauth-apps`, { token });
+}
+
+export function createOAuthApp(token: string, businessId: string, data: { name: string; logo_url?: string; redirect_uris: string[] }) {
+  return apiFetch<{ app: OAuthApp; client_secret: string }>(`/api/v1/businesses/${businessId}/oauth-apps`, { method: "POST", body: data, token });
+}
+
+export function revokeOAuthApp(token: string, appId: string) {
+  return apiFetch<void>(`/api/v1/oauth-apps/${appId}/revoke`, { method: "PATCH", token });
+}
+
+// Webhooks. The signing secret is returned once, by the create call.
+export type Webhook = {
+  id: string;
+  url: string;
+  secret?: string;
+  events: string[];
+  active: boolean;
+  failure_count: number;
+  last_triggered_at?: string | null;
+  created_at: string;
+};
+
+export type WebhookDelivery = { id: string; event: string; status_code: number | null; success: boolean; attempted_at: string };
+
+export function listWebhooks(token: string) {
+  return apiFetch<Webhook[]>("/api/v1/webhooks", { token });
+}
+
+export function createWebhook(token: string, data: { url: string; events: string[] }) {
+  return apiFetch<Webhook>("/api/v1/webhooks", { method: "POST", body: data, token });
+}
+
+export function deleteWebhook(token: string, id: string) {
+  return apiFetch<void>(`/api/v1/webhooks/${id}`, { method: "DELETE", token });
+}
+
+export function listWebhookDeliveries(token: string, id: string) {
+  return apiFetch<WebhookDelivery[]>(`/api/v1/webhooks/${id}/deliveries`, { token });
+}
+
+// Carrier labels
+export type Label = {
+  id: string;
+  share_id: string;
+  business_id?: string;
+  reference_code: string;
+  zone_code: string;
+  format: string;
+  window_start?: string | null;
+  window_end?: string | null;
+  delivered_at?: string | null;
+  created_at: string;
+};
+
+export function listBusinessLabels(token: string, businessId: string) {
+  return apiFetch<Label[]>(`/api/v1/businesses/${businessId}/labels`, { token });
+}
+
+export function labelImageURL(reference: string) {
+  return `${API_URL}/api/v1/labels/${encodeURIComponent(reference)}/image`;
 }

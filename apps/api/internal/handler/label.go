@@ -284,3 +284,22 @@ func (h *LabelHandler) GetLabelImage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Label-Zone", label.ZoneCode)
 	png.Encode(w, img)
 }
+
+// ListForBusiness — labels created by one of the caller's businesses.
+// GET /api/v1/businesses/{businessId}/labels?limit=N
+func (h *LabelHandler) ListForBusiness(w http.ResponseWriter, r *http.Request) {
+	userID := middleware.GetUserID(r.Context())
+	businessID := chi.URLParam(r, "businessId")
+
+	labels, err := h.labels.ListForBusiness(r.Context(), userID, businessID, queryLimit(r, 50, 200))
+	if err != nil {
+		if errors.Is(err, service.ErrBusinessNotFound) {
+			writeError(w, http.StatusNotFound, "business not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to list labels")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, labels)
+}

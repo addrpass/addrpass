@@ -34,6 +34,10 @@ func (h *AddressHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	addr, err := h.addresses.Create(r.Context(), userID, req)
 	if err != nil {
+		if errors.Is(err, service.ErrAddressLimit) {
+			writeError(w, http.StatusPaymentRequired, "address limit reached for your plan")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "failed to create address")
 		return
 	}

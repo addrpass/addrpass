@@ -39,7 +39,18 @@ func (s *AddressService) Create(ctx context.Context, userID string, req model.Cr
 		Phone:     req.Phone,
 	}
 
-	key, err := s.vault.dataKey(ctx, s.db, userID)
+	// The allowance check and the insert share a transaction that holds the
+	// user row, so concurrent requests cannot slip past the plan limit.
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if err := addressAllowance(ctx, tx, userID, true); err != nil {
+		return nil, err
+	}
+
+	key, err := s.vault.dataKey(ctx, tx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -50,13 +61,16 @@ func (s *AddressService) Create(ctx context.Context, userID string, req model.Cr
 		return nil, err
 	}
 
-	err = s.db.QueryRow(ctx,
+	err = tx.QueryRow(ctx,
 		`INSERT INTO addresses (id, user_id, label, encrypted_fields)
 		 VALUES ($1, $2, $3, $4)
 		 RETURNING created_at, updated_at`,
 		addr.ID, userID, req.Label, sealed,
 	).Scan(&addr.CreatedAt, &addr.UpdatedAt)
 	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	fields.apply(&addr)

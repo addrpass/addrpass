@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState, useCallback } from "react";
-import { getMe, type User } from "./api";
+import { ApiError, getMe, type User } from "./api";
 
 type AuthContextType = {
   user: User | null;
@@ -32,8 +32,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setToken(stored);
           setUser(u);
         })
-        .catch(() => {
-          localStorage.removeItem("addrpass_token");
+        .catch((err) => {
+          // Only a refusal of the token itself ends the session. A rate
+          // limit or a network failure must not sign the user out.
+          if (err instanceof ApiError && (err.status === 401 || err.status === 404)) localStorage.removeItem("addrpass_token");
         })
         .finally(() => setLoading(false));
     } else {

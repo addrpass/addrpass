@@ -26,6 +26,21 @@ type ResetPasswordRequest struct {
 	Password string `json:"password"`
 }
 
+// UpdateProfileRequest changes the account's display name.
+type UpdateProfileRequest struct {
+	Name *string `json:"name"`
+}
+
+type ChangePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
+}
+
+// DeleteAccountRequest confirms account deletion with the current password.
+type DeleteAccountRequest struct {
+	Password string `json:"password"`
+}
+
 type Address struct {
 	ID        string    `json:"id"`
 	UserID    string    `json:"user_id"`
@@ -101,6 +116,13 @@ type AccessLog struct {
 	AccessAt       time.Time `json:"access_at"`
 }
 
+// ActivityEntry is an access log entry in the account-wide activity feed,
+// with the address the share points at.
+type ActivityEntry struct {
+	AccessLog
+	AddressID string `json:"address_id"`
+}
+
 // Business & API key types
 
 type Business struct {
@@ -133,6 +155,16 @@ type Webhook struct {
 	FailureCount    int        `json:"failure_count"`
 	LastTriggeredAt *time.Time `json:"last_triggered_at,omitempty"`
 	CreatedAt       time.Time  `json:"created_at"`
+}
+
+// WebhookDelivery is one delivery attempt as shown to the webhook's owner.
+// The payload and the endpoint's response body are deliberately left out.
+type WebhookDelivery struct {
+	ID          string    `json:"id"`
+	Event       string    `json:"event"`
+	StatusCode  *int      `json:"status_code"` // null when no HTTP response was received
+	Success     bool      `json:"success"`
+	AttemptedAt time.Time `json:"attempted_at"`
 }
 
 // Request/Response types
@@ -287,6 +319,9 @@ type Delegation struct {
 	Active         bool       `json:"active"`
 	Note           string     `json:"note,omitempty"`
 	CreatedAt      time.Time  `json:"created_at"`
+	// Business names are filled in by the list endpoints only.
+	ToBusinessName   string `json:"to_business_name,omitempty"`
+	FromBusinessName string `json:"from_business_name,omitempty"`
 }
 
 // CreateDelegationRequest identifies the share by id, or by token for
@@ -381,6 +416,7 @@ type CreateOAuthAppResponse struct {
 type AuthorizationCode struct {
 	ID          string     `json:"id"`
 	Code        string     `json:"code"`
+	ClientID    string     `json:"client_id"`
 	BusinessID  string     `json:"business_id"`
 	UserID      string     `json:"user_id"`
 	AddressID   string     `json:"address_id"`

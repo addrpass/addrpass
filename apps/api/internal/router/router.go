@@ -121,11 +121,23 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 		r.Post("/api/v1/auth/reset-password", authH.ResetPassword)
 	})
 
-	// Signed in, email not necessarily verified yet
+	// Session check and profile. The web app calls /auth/me on every page
+	// load, so it gets the public limit: under the sign-in limit a few quick
+	// reloads would lock a signed-in user out.
+	r.Group(func(r chi.Router) {
+		r.Use(publicLimit)
+		r.Use(middleware.Auth(cfg.JWTSecret))
+		r.Get("/api/v1/auth/me", authH.Me)
+		r.Patch("/api/v1/auth/me", authH.UpdateMe)
+	})
+
+	// Signed in, email not necessarily verified yet. These take a password or
+	// a code, so they keep the strict limit.
 	r.Group(func(r chi.Router) {
 		r.Use(authLimit)
 		r.Use(middleware.Auth(cfg.JWTSecret))
-		r.Get("/api/v1/auth/me", authH.Me)
+		r.Delete("/api/v1/auth/me", authH.DeleteMe)
+		r.Post("/api/v1/auth/password", authH.ChangePassword)
 		r.Post("/api/v1/auth/verify-email", authH.VerifyEmail)
 		r.Post("/api/v1/auth/resend-verification", authH.ResendVerification)
 	})
@@ -186,6 +198,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 		r.Patch("/api/v1/shares/{id}/revoke", shareH.Revoke)
 		r.Delete("/api/v1/shares/{id}", shareH.Delete)
 		r.Get("/api/v1/shares/{id}/accesses", shareH.AccessLogs)
+		r.Get("/api/v1/activity", shareH.Activity)
 
 		// Businesses
 		r.Post("/api/v1/businesses", businessH.CreateBusiness)
@@ -193,11 +206,14 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 		r.Post("/api/v1/businesses/{businessId}/api-keys", businessH.CreateAPIKey)
 		r.Get("/api/v1/businesses/{businessId}/api-keys", businessH.ListAPIKeys)
 		r.Patch("/api/v1/api-keys/{keyId}/revoke", businessH.RevokeAPIKey)
+		r.Get("/api/v1/businesses/{businessId}/labels", labelH.ListForBusiness)
+		r.Get("/api/v1/businesses/{businessId}/grants", delegationH.ListGrants)
 
 		// Webhooks
 		r.Post("/api/v1/webhooks", webhookH.Create)
 		r.Get("/api/v1/webhooks", webhookH.List)
 		r.Delete("/api/v1/webhooks/{id}", webhookH.Delete)
+		r.Get("/api/v1/webhooks/{id}/deliveries", webhookH.Deliveries)
 
 		// Delegations (owner view)
 		r.Get("/api/v1/shares/{shareId}/delegations", delegationH.ListForShare)
@@ -208,6 +224,8 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 
 		// OAuth apps
 		r.Post("/api/v1/businesses/{businessId}/oauth-apps", oauthH.CreateApp)
+		r.Get("/api/v1/businesses/{businessId}/oauth-apps", oauthH.ListApps)
+		r.Patch("/api/v1/oauth-apps/{appId}/revoke", oauthH.RevokeApp)
 
 		// OAuth consent flow (user must be logged in)
 		r.Get("/api/v1/oauth/authorize", oauthH.Authorize)
