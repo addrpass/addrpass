@@ -1,4 +1,5 @@
 import { Mark } from "./Logo";
+import { LanguageSelect } from "@/lib/i18n";
 
 /** Centered card for sign-in, registration, consent and pass resolution. App surface: no landscape. */
 export default function AuthCard({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
@@ -9,6 +10,7 @@ export default function AuthCard({ children, wide = false }: { children: React.R
         AddrPass
       </a>
       <main className={`panel w-full p-6 sm:p-8 ${wide ? "max-w-[520px]" : "max-w-[420px]"}`}>{children}</main>
+      <LanguageSelect />
     </div>
   );
 }

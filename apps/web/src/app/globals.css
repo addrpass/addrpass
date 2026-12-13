@@ -40,6 +40,16 @@ body {
   font-family: var(--font-sans);
   line-height: 1.5;
 }
+/* A page of the app waits for the words of its language, at most 4 seconds. */
+html[data-wait] body {
+  visibility: hidden;
+  animation: show 0s 4s forwards;
+}
+@keyframes show {
+  to {
+    visibility: visible;
+  }
+}
 :focus-visible {
   outline: 3px solid var(--color-violet);
   outline-offset: 2px;
@@ -208,7 +218,17 @@ body {
   border-top: 1px solid var(--color-line);
   border-left: 1px solid var(--color-line);
 }
-.meter:focus-visible {
+.meter/* A page of the app waits for the words of its language, at most 4 seconds. */
+html[data-wait] body {
+  visibility: hidden;
+  animation: show 0s 4s forwards;
+}
+@keyframes show {
+  to {
+    visibility: visible;
+  }
+}
+:focus-visible {
   outline-offset: -3px;
 }
 

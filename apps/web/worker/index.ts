@@ -32,6 +32,9 @@ function preferred(request: Request): Locale {
   return wanted.map(({ language }) => language).find(isLocale) ?? "en";
 }
 
+/** Not HttpOnly: the pages of the app read it too, see src/lib/i18n.tsx. */
+const keep = (locale: Locale, url: URL) => `${COOKIE}=${locale}; Path=/; Max-Age=${MAX_AGE}; SameSite=Lax${url.protocol === "https:" ? "; Secure" : ""}`;
+
 function redirect(to: string, url: URL, cookie?: string) {
   const headers = new Headers({ Location: to + url.search, "Cache-Control": "no-store" });
   if (cookie) headers.set("Set-Cookie", cookie);
@@ -47,16 +50,19 @@ const worker = {
     const choice = url.searchParams.get("lang");
     if (isLocale(choice)) {
       url.searchParams.delete("lang");
-      const secure = url.protocol === "https:" ? "; Secure" : "";
-      return redirect(home(choice), url, `${COOKIE}=${choice}; Path=/; Max-Age=${MAX_AGE}; SameSite=Lax; HttpOnly${secure}`);
+      return redirect(home(choice), url, keep(choice, url));
     }
     if (url.pathname !== "/") return env.ASSETS.fetch(request);
 
-    const locale = chosen(request) ?? preferred(request);
-    if (locale !== "en") return redirect(home(locale), url);
+    // Each visit renews an earlier choice.
+    const earlier = chosen(request);
+    const locale = earlier ?? preferred(request);
+    const cookie = earlier && keep(earlier, url);
+    if (locale !== "en") return redirect(home(locale), url, cookie);
     const page = await env.ASSETS.fetch(request);
     const response = new Response(page.body, page);
     response.headers.append("Vary", "Accept-Language, Cookie");
+    if (cookie) response.headers.set("Set-Cookie", cookie);
     return response;
   },
 };

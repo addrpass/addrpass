@@ -15,9 +15,11 @@ export const siteMetadata: Metadata = {
 };
 
 /** The html document. Each language has a root layout of its own, so that the page states its language. */
-export default function Document({ lang, children }: { lang: Locale; children: React.ReactNode }) {
+export default function Document({ lang, head, children }: { lang: Locale; head?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <html lang={lang} className={`${body.variable} ${display.variable} ${mono.variable}`}>
+    // The script of the app pages sets the language before React starts.
+    <html lang={lang} suppressHydrationWarning={Boolean(head)} className={`${body.variable} ${display.variable} ${mono.variable}`}>
+      {head && <head>{head}</head>}
       <body className="antialiased">
         <Providers>{children}</Providers>
       </body>
