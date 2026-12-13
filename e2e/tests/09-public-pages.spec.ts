@@ -73,7 +73,7 @@ test("the menu reaches every public page, on a phone through the menu button", {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Free for individuals. From $9 a month.");
   await open("Docs");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("How it works.");
-  await page.getByRole("contentinfo").getByRole("link", { name: "Privacy" }).click();
+  await page.getByRole("contentinfo").getByRole("link", { name: "Privacy", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacy Policy");
 });
 

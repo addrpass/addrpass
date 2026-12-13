@@ -156,7 +156,7 @@ const nl: Landing = {
     ],
   },
   closing: { title: "Eén adres. Ieder een eigen pas.", free: "Gratis. Geen creditcard nodig." },
-  footer: { aria: "Voettekst", privacy: "Privacy", credit: ["Een product van ", ". AGPL-3.0."] },
+  footer: { product: "Product", developers: "Ontwikkelaars", company: "Bedrijf", aria: "Voettekst", privacy: "Privacy", credit: ["Een product van ", ". AGPL-3.0."] },
 };
 
 export default nl;

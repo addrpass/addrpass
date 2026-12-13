@@ -85,7 +85,7 @@ const en = {
     plans: PLANS.map((p) => ({ name: p.name, price: p.price, per: p.per, cta: p.cta, points: p.points })),
   },
   closing: { title: "One address. Many passes.", free: "Free. No card required." },
-  footer: { aria: "Footer", privacy: "Privacy", credit: ["An ", " product. AGPL-3.0."] },
+  footer: { product: "Product", developers: "Developers", company: "Company", aria: "Footer", privacy: "Privacy", credit: ["An ", " product. AGPL-3.0."] },
 };
 
 export type Landing = typeof en;

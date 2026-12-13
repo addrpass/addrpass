@@ -157,7 +157,7 @@ const de: Landing = {
     ],
   },
   closing: { title: "Eine Adresse. Viele Freigaben.", free: "Kostenlos. Keine Kreditkarte nötig." },
-  footer: { aria: "Fußzeile", privacy: "Datenschutz", credit: ["Ein Produkt von ", ". AGPL-3.0."] },
+  footer: { product: "Produkt", developers: "Entwickler", company: "Unternehmen", aria: "Fußzeile", privacy: "Datenschutz", credit: ["Ein Produkt von ", ". AGPL-3.0."] },
 };
 
 export default de;

@@ -157,7 +157,7 @@ const fr: Landing = {
     ],
   },
   closing: { title: "Une adresse. Plusieurs pass.", free: "Gratuit. Sans carte bancaire." },
-  footer: { aria: "Pied de page", privacy: "Confidentialité", credit: ["Un produit ", ". AGPL-3.0."] },
+  footer: { product: "Produit", developers: "Développeurs", company: "Entreprise", aria: "Pied de page", privacy: "Confidentialité", credit: ["Un produit ", ". AGPL-3.0."] },
 };
 
 export default fr;

@@ -3,32 +3,70 @@ import type { Landing } from "@/lib/landing";
 import { choose, home, LANGUAGE, LOCALES, type Locale } from "@/lib/locales";
 import { Mark } from "./Logo";
 
+const hover = "inline-flex min-h-11 items-center hover:text-white md:min-h-8";
+
+/** The mark, the credit and the languages on one side; the directory in columns on the other. */
 export default function Footer({ locale, t }: { locale: Locale; t: Landing }) {
   const inEnglish = locale === "en" ? "" : " (EN)";
+  // `page`: a page of this site, which exists in English only. Without it, an address elsewhere.
+  const columns: { head: string; links: { label: string; href: string; page?: boolean }[] }[] = [
+    {
+      head: t.footer.product,
+      links: [
+        { label: t.nav.docs + inEnglish, href: "/how-it-works", page: true },
+        { label: t.nav.pricing, href: locale === "en" ? "/pricing" : "#pricing" },
+        { label: "Blog" + inEnglish, href: "/blog", page: true },
+      ],
+    },
+    {
+      head: t.footer.developers,
+      links: [
+        { label: "API", href: "https://github.com/addrpass/addrpass/blob/main/apps/api/openapi.yaml" },
+        { label: "SDK", href: "https://www.npmjs.com/package/@addrpass/sdk" },
+        { label: "GitHub", href: "https://github.com/addrpass/addrpass" },
+      ],
+    },
+    {
+      head: t.footer.company,
+      links: [
+        { label: t.footer.privacy + inEnglish, href: "/privacy", page: true },
+        { label: "privacy@addrpass.com", href: "mailto:privacy@addrpass.com" },
+      ],
+    },
+  ];
   return (
-    <footer className="flex flex-wrap items-center justify-between gap-x-10 gap-y-4 rounded-[28px] border border-white/10 bg-[#100e1c] px-6 py-7 text-sm text-[#c9c4d8] sm:px-10">
-      <a href={home(locale)} className="flex items-center gap-2.5 font-extrabold text-white">
-        <Mark size={22} />
-        AddrPass
-      </a>
-      <nav aria-label={t.footer.aria} className="flex flex-wrap gap-x-6 gap-y-1 font-semibold">
-        <Link href="/how-it-works" hrefLang="en" className="py-2 hover:text-white">{t.nav.docs}{inEnglish}</Link>
-        <Link href={locale === "en" ? "/pricing" : "#pricing"} className="py-2 hover:text-white">{t.nav.pricing}</Link>
-        <Link href="/blog" hrefLang="en" className="py-2 hover:text-white">Blog{inEnglish}</Link>
-        <a href="https://github.com/addrpass/addrpass/blob/main/apps/api/openapi.yaml" className="py-2 hover:text-white">API</a>
-        <a href="https://github.com/addrpass/addrpass" className="py-2 hover:text-white">GitHub</a>
-        <Link href="/privacy" hrefLang="en" className="py-2 hover:text-white">{t.footer.privacy}{inEnglish}</Link>
-      </nav>
-      <span>
-        {t.footer.credit[0]}
-        <a href="https://omelas.tech" className="font-semibold text-white hover:underline">Omelas</a>
-        {t.footer.credit[1]}
-      </span>
-      <nav aria-label={t.nav.language} className="flex w-full flex-wrap gap-x-6 gap-y-1 border-t border-white/10 pt-3 font-semibold">
-        {LOCALES.map((l) => (
-          <a key={l} href={choose(l)} lang={l} hrefLang={l} aria-current={l === locale ? "true" : undefined} className={`py-2 hover:text-white ${l === locale ? "text-white" : ""}`}>
-            {LANGUAGE[l]}
-          </a>
+    <footer className="flex flex-col gap-8 rounded-[28px] border border-white/10 bg-[#100e1c] px-6 py-8 text-sm text-[#c9c4d8] sm:flex-row sm:justify-between sm:px-10">
+      <div>
+        <a href={home(locale)} className="flex items-center gap-2.5 font-extrabold text-white">
+          <Mark size={22} />
+          AddrPass
+        </a>
+        <p className="mt-3">
+          {t.footer.credit[0]}
+          <a href="https://omelas.tech" className="font-semibold text-white underline underline-offset-2">Omelas</a>
+          {t.footer.credit[1]}
+        </p>
+        <p className="mt-2 text-[13px] text-[#8f8aa3]">© {new Date().getFullYear()} AddrPass</p>
+        <nav aria-label={t.nav.language} className="mt-3 flex flex-wrap gap-x-5 font-semibold">
+          {LOCALES.map((l) => (
+            <a key={l} href={choose(l)} lang={l} hrefLang={l} aria-current={l === locale ? "true" : undefined} className={`${hover} ${l === locale ? "text-white" : ""}`}>
+              {LANGUAGE[l]}
+            </a>
+          ))}
+        </nav>
+      </div>
+      <nav aria-label={t.footer.aria} className="flex flex-wrap gap-x-10 gap-y-6 text-[14.5px]">
+        {columns.map((col) => (
+          <div key={col.head} className="flex flex-col">
+            <span className="mb-1 text-[12.5px] uppercase tracking-[0.08em] text-[#8f8aa3]">{col.head}</span>
+            {col.links.map((l) =>
+              l.page ? (
+                <Link key={l.href} href={l.href} hrefLang="en" className={hover}>{l.label}</Link>
+              ) : (
+                <a key={l.href} href={l.href} className={hover}>{l.label}</a>
+              ),
+            )}
+          </div>
         ))}
       </nav>
     </footer>

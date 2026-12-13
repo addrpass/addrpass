@@ -156,7 +156,7 @@ const es: Landing = {
     ],
   },
   closing: { title: "Una dirección. Muchos pases.", free: "Gratis. Sin tarjeta." },
-  footer: { aria: "Pie de página", privacy: "Privacidad", credit: ["Un producto de ", ". AGPL-3.0."] },
+  footer: { product: "Producto", developers: "Desarrolladores", company: "Empresa", aria: "Pie de página", privacy: "Privacidad", credit: ["Un producto de ", ". AGPL-3.0."] },
 };
 
 export default es;
