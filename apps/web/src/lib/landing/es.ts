@@ -22,7 +22,6 @@ const es: Landing = {
     language: "Idioma",
   },
   hero: {
-    kicker: "Para particulares, tiendas y transportistas",
     title: ["Comparta un token.", "No una dirección."],
     lead: "Un token sustituye su dirección en la tienda, en el transportista y en la etiqueta. El repartidor lo escanea en la puerta. Después caduca.",
     watch: "Ver el vídeo",

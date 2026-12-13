@@ -192,7 +192,7 @@ function Plan() {
               <p className="mt-2 text-sm text-fg-3">Change plan or card, read invoices, or cancel. Opens Stripe.</p>
             </div>
           )}
-          <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(190px,1fr))]">
+          <div className="panel meters">
             <Meter label="Addresses" used={data.addresses_used ?? 0} limit={data.addresses_limit ?? -1} />
             <Meter label="Passes" used={data.shares_used ?? 0} limit={data.shares_limit ?? -1} />
             <Meter label={`Reads in ${data.month}`} used={data.resolutions_used} limit={data.resolutions_limit} />

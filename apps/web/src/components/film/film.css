@@ -1,9 +1,10 @@
 .apf{display:flex;flex-direction:column;gap:14px;color:var(--ink);font-family:var(--font-body),system-ui,sans-serif;line-height:1.5}
 .apf{--ink:#1B1440;--vio:#6C50D0;--deep:#4A3E8A;--fg2:#44434E;--fg3:#65646E;--line:#E4DEF4;--bg:#FBFAFF}
 .apf *{box-sizing:border-box}
-.apf .tabs{display:flex;gap:6px;flex-wrap:wrap}
-.apf .tabs button{font:700 14px var(--font-body),sans-serif;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--fg2);cursor:pointer}
-.apf .tabs button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.apf .tabs{display:flex;gap:0 26px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+.apf .tabs button{font:700 14px var(--font-body),sans-serif;min-height:44px;padding:8px 0;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;background:none;color:var(--fg3);cursor:pointer}
+.apf .tabs button:hover{color:var(--ink)}
+.apf .tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--ink)}
 .apf .frame{position:relative;width:100%;aspect-ratio:16/9;border-radius:20px;overflow:hidden;box-shadow:0 0 0 1px var(--line),0 24px 60px -20px rgba(27,20,64,.3)}
 .apf [data-f="stage"]{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;overflow:hidden;background:linear-gradient(#BFCBFF 0%,#E4C9F4 30%,#FFC9D8 52%,#FFDDB0 72%)}
 .apf [data-f="world"]{position:absolute;inset:0}

@@ -35,40 +35,42 @@ export default function Footer({ locale, t }: { locale: Locale; t: Landing }) {
     },
   ];
   return (
-    <footer className="flex flex-col gap-8 rounded-[28px] border border-white/10 bg-[#100e1c] px-6 py-8 text-sm text-[#c9c4d8] sm:flex-row sm:justify-between sm:px-10">
-      <div>
-        <a href={home(locale)} className="flex items-center gap-2.5 font-extrabold text-white">
-          <Mark size={22} />
-          AddrPass
-        </a>
-        <p className="mt-3">
-          {t.footer.credit[0]}
-          <a href="https://omelas.tech" className="font-semibold text-white underline underline-offset-2">Omelas</a>
-          {t.footer.credit[1]}
-        </p>
-        <p className="mt-2 text-[13px] text-[#8f8aa3]">© {new Date().getFullYear()} AddrPass</p>
-        <nav aria-label={t.nav.language} className="mt-3 flex flex-wrap gap-x-5 font-semibold">
-          {LOCALES.map((l) => (
-            <a key={l} href={choose(l)} lang={l} hrefLang={l} aria-current={l === locale ? "true" : undefined} className={`${hover} ${l === locale ? "text-white" : ""}`}>
-              {LANGUAGE[l]}
-            </a>
+    <footer className="bg-[#100e1c] text-sm text-[#c9c4d8]">
+      <div className="mk-wrap flex flex-col gap-8 !py-12 sm:flex-row sm:justify-between">
+        <div>
+          <a href={home(locale)} className="flex items-center gap-2.5 font-extrabold text-white">
+            <Mark size={22} />
+            AddrPass
+          </a>
+          <p className="mt-3">
+            {t.footer.credit[0]}
+            <a href="https://omelas.tech" className="font-semibold text-white underline underline-offset-2">Omelas</a>
+            {t.footer.credit[1]}
+          </p>
+          <p className="mt-2 text-[13px] text-[#8f8aa3]">© {new Date().getFullYear()} AddrPass</p>
+          <nav aria-label={t.nav.language} className="mt-3 flex flex-wrap gap-x-5 font-semibold">
+            {LOCALES.map((l) => (
+              <a key={l} href={choose(l)} lang={l} hrefLang={l} aria-current={l === locale ? "true" : undefined} className={`${hover} ${l === locale ? "text-white" : ""}`}>
+                {LANGUAGE[l]}
+              </a>
+            ))}
+          </nav>
+        </div>
+        <nav aria-label={t.footer.aria} className="flex flex-wrap gap-x-10 gap-y-6 text-[14.5px]">
+          {columns.map((col) => (
+            <div key={col.head} className="flex flex-col">
+              <span className="mb-1 text-[12.5px] uppercase tracking-[0.08em] text-[#8f8aa3]">{col.head}</span>
+              {col.links.map((l) =>
+                l.page ? (
+                  <Link key={l.href} href={l.href} hrefLang="en" className={hover}>{l.label}</Link>
+                ) : (
+                  <a key={l.href} href={l.href} className={hover}>{l.label}</a>
+                ),
+              )}
+            </div>
           ))}
         </nav>
       </div>
-      <nav aria-label={t.footer.aria} className="flex flex-wrap gap-x-10 gap-y-6 text-[14.5px]">
-        {columns.map((col) => (
-          <div key={col.head} className="flex flex-col">
-            <span className="mb-1 text-[12.5px] uppercase tracking-[0.08em] text-[#8f8aa3]">{col.head}</span>
-            {col.links.map((l) =>
-              l.page ? (
-                <Link key={l.href} href={l.href} hrefLang="en" className={hover}>{l.label}</Link>
-              ) : (
-                <a key={l.href} href={l.href} className={hover}>{l.label}</a>
-              ),
-            )}
-          </div>
-        ))}
-      </nav>
     </footer>
   );
 }

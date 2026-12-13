@@ -23,7 +23,6 @@ const de: Landing = {
     language: "Sprache",
   },
   hero: {
-    kicker: "Für Privatpersonen, Händler und Paketdienste",
     title: ["Teilen Sie ein Token.", "Keine Adresse."],
     lead: "Ein Token ersetzt Ihre Adresse beim Händler, beim Paketdienst und auf dem Etikett. Der Zusteller scannt es an der Tür. Danach läuft es ab.",
     watch: "Film ansehen",

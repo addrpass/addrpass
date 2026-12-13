@@ -39,8 +39,8 @@ export default function MarketingNav({ t, locale }: Props) {
   // flash by. Signed in, the button is the way to the dashboard.
   const account: (typeof links)[number] | null = loading || user ? null : { href: "/login", label: t.signIn };
   return (
-    <nav aria-label={t.main} className="glass sticky top-2 z-40 rounded-2xl px-3 py-2">
-      <div className="flex items-center gap-x-2 gap-y-2 sm:gap-x-6">
+    <nav aria-label={t.main} className="mk-bar">
+      <div className="mk-wrap flex min-h-[68px] items-center gap-x-2 gap-y-2 sm:gap-x-6">
         <Home href={top} className="flex items-center gap-2.5 text-[17px] font-extrabold tracking-tight">
           <Mark />
           AddrPass
@@ -80,14 +80,14 @@ export default function MarketingNav({ t, locale }: Props) {
         </button>
       </div>
       {open && (
-        <div id="mk-menu" className={`mt-2 flex flex-col border-t border-white/70 pt-2 text-[15px] font-semibold ${wide.menu}`}>
+        <div id="mk-menu" className={`mk-wrap flex max-h-[calc(100vh-69px)] flex-col overflow-y-auto border-t border-line !py-2 text-[15px] font-semibold ${wide.menu}`}>
           {[...links, ...(account ? [account] : [])].map(({ as: Item = Link, ...l }) => (
             <Item key={l.href} href={l.href} hrefLang={l.lang} aria-current={here(l.href)} className="rounded-lg px-2 py-3 aria-[current]:text-deep" onClick={() => setOpen(false)}>
               {l.label}
             </Item>
           ))}
           {locale && (
-            <div role="group" aria-label={t.language} className="flex flex-wrap border-t border-white/70 pt-2 sm:hidden">
+            <div role="group" aria-label={t.language} className="flex flex-wrap border-t border-line pt-2 sm:hidden">
               {LOCALES.map((l) => (
                 <a key={l} href={choose(l)} lang={l} hrefLang={l} aria-current={l === locale ? "true" : undefined} className={`rounded-lg px-2 py-3 ${l === locale ? "text-deep" : "text-ink-2"}`}>
                   {LANGUAGE[l]}

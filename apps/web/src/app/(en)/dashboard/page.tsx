@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { AddressDialog, PassDialog } from "@/components/dash/forms";
-import { ActivityRow, Loading, Meter, PageHead, passStatus, useLoad } from "@/components/dash/ui";
+import { ActivityRow, LatestPass, Loading, Meter, PageHead, SCOPE_NAME, fmtDay, passStatus, readsText, useLoad } from "@/components/dash/ui";
 import * as api from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -26,6 +26,9 @@ export default function OverviewPage() {
   const next = steps.findIndex((s) => !s.done);
   const byId = new Map(data?.addresses.map((a) => [a.id, a]));
   const shareAddr = new Map(data?.shares.map((s) => [s.id, byId.get(s.address_id)]));
+  const nameOf = (s: api.Share) => byId.get(s.address_id)?.label || byId.get(s.address_id)?.line1 || "Pass";
+  // The list comes newest first. An answer to an address request has no link, so it has no code to show.
+  const latest = data?.shares.find((s) => passStatus(s).live && !s.request_id && !s.held_by);
   const live = data?.shares.filter((s) => passStatus(s).live).length ?? 0;
 
   return (
@@ -41,7 +44,7 @@ export default function OverviewPage() {
         <>
           {next !== -1 && (
             <section aria-labelledby="start-h" className="panel p-5">
-              <h2 id="start-h" className="font-extrabold">Get started</h2>
+              <h2 id="start-h" className="font-display text-xl font-extrabold tracking-tight">Get started</h2>
               <ol className="mt-3 flex flex-col">
                 {steps.map((s, i) => (
                   <li key={s.title} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line-2 py-3 last:border-b-0">
@@ -59,20 +62,60 @@ export default function OverviewPage() {
             </section>
           )}
 
-          <section aria-label="Plan usage" className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
+          {latest && <LatestPass share={latest} name={nameOf(latest)} />}
+
+          <section aria-label="Plan usage" className="panel meters">
             <Meter label="Addresses" used={data.usage.addresses_used ?? data.addresses.length} limit={data.usage.addresses_limit ?? -1} href="/dashboard/addresses" />
             <Meter label="Passes" used={data.usage.shares_used ?? data.shares.length} limit={data.usage.shares_limit ?? -1} href="/dashboard/passes" />
             <Meter label="Reads this month" used={data.usage.resolutions_used} limit={data.usage.resolutions_limit} href="/dashboard/account" />
-            <Link href="/dashboard/account" className="panel block p-4 hover:border-violet">
+            <Link href="/dashboard/account" className="meter hover:bg-surface-2">
               <p className="label text-fg-3">Plan</p>
-              <p className="mt-1.5 text-[22px] font-extrabold capitalize leading-none">{data.usage.plan}</p>
-              <p className="mt-3 text-[13px] text-fg-3">{live} active {live === 1 ? "pass" : "passes"}</p>
+              <p className="mt-1 font-display text-[30px] font-extrabold capitalize leading-[1.1] tracking-tight">{data.usage.plan}</p>
+              <p className="mt-1.5 text-sm text-fg-3">{live} active {live === 1 ? "pass" : "passes"}</p>
             </Link>
           </section>
 
+          {data.shares.length > 0 && (
+            <section aria-labelledby="passes-h" className="panel overflow-hidden">
+              <div className="flex items-center justify-between gap-3 px-5 py-2">
+                <h2 id="passes-h" className="font-display text-xl font-extrabold tracking-tight">Passes</h2>
+                <Link href="/dashboard/passes" className="inline-flex min-h-11 items-center text-sm font-bold text-deep underline">All passes</Link>
+              </div>
+              <div className="overflow-x-auto border-t border-line">
+                <table className="t min-w-[560px]">
+                  <thead>
+                    <tr>
+                      <th scope="col">Address</th>
+                      <th scope="col">Scope</th>
+                      <th scope="col">Reads</th>
+                      <th scope="col">Expires</th>
+                      <th scope="col">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.shares.slice(0, 5).map((s) => {
+                      const st = passStatus(s);
+                      return (
+                        <tr key={s.id}>
+                          <th scope="row" className="font-extrabold">
+                            <Link href={`/dashboard/passes/?pass=${s.id}`} className="underline decoration-line underline-offset-4 hover:decoration-ink">{nameOf(s)}</Link>
+                          </th>
+                          <td>{SCOPE_NAME[s.scope] ?? s.scope}</td>
+                          <td>{readsText(s)}</td>
+                          <td className="whitespace-nowrap">{s.expires_at ? fmtDay(s.expires_at) : "Never"}</td>
+                          <td><span className={`status ${st.cls}`}>{st.text}</span></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
           <section aria-labelledby="act-h" className="panel p-5">
             <div className="flex items-center justify-between gap-3">
-              <h2 id="act-h" className="font-extrabold">Recent activity</h2>
+              <h2 id="act-h" className="font-display text-xl font-extrabold tracking-tight">Recent activity</h2>
               {data.activity.length > 0 && <Link href="/dashboard/activity" className="inline-flex min-h-11 items-center text-sm font-bold text-deep underline">All activity</Link>}
             </div>
             {data.activity.length === 0 ? (

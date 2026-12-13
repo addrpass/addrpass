@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type * as api from "@/lib/api";
+import Landscape from "@/components/Landscape";
+import * as api from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 export const SCOPE_NAME: Record<string, string> = { full: "Full", delivery: "Delivery", zone: "Zone", verify: "Verify" };
@@ -56,7 +57,7 @@ export function PageHead({ title, lead, children }: { title: string; lead?: stri
   return (
     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
-        <h1 className="text-[26px] font-extrabold leading-tight tracking-tight">{title}</h1>
+        <h1 className="h-display text-[32px] !leading-[1.1]">{title}</h1>
         {lead && <p className="mt-1 max-w-[640px] text-fg-2">{lead}</p>}
       </div>
       {children && <div className="flex flex-wrap gap-2">{children}</div>}
@@ -170,7 +171,7 @@ export function SecretDialog({ title, fields, onClose }: { title: string; fields
   );
 }
 
-/** Usage against a plan limit. A limit of -1 is unlimited. */
+/** Usage against a plan limit, as one cell of a .meters row. A limit of -1 is unlimited. */
 export function Meter({ label, used, limit, href }: { label: string; used: number; limit: number; href?: string }) {
   const unlimited = limit < 0;
   const pct = unlimited || limit === 0 ? 0 : Math.min(100, Math.round((used / limit) * 100));
@@ -178,9 +179,9 @@ export function Meter({ label, used, limit, href }: { label: string; used: numbe
   const body = (
     <>
       <p className="label text-fg-3">{label}</p>
-      <p className="mt-1.5 font-mono text-[22px] font-bold leading-none">
+      <p className="mt-1 font-display text-[30px] font-extrabold leading-[1.1] tracking-tight">
         {used}
-        <span className="text-[14px] font-semibold text-fg-3"> {unlimited ? "· no limit" : `/ ${limit}`}</span>
+        <span className="font-sans text-[15px] font-semibold tracking-normal text-fg-3"> {unlimited ? "no limit" : `of ${limit}`}</span>
       </p>
       {!unlimited && (
         <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-bg-2" role="img" aria-label={`${used} of ${limit} used`}>
@@ -189,10 +190,32 @@ export function Meter({ label, used, limit, href }: { label: string; used: numbe
       )}
     </>
   );
-  return href ? (
-    <Link href={href} className="panel block p-4 hover:border-violet">{body}</Link>
-  ) : (
-    <div className="panel p-4">{body}</div>
+  return href ? <Link href={href} className="meter hover:bg-surface-2">{body}</Link> : <div className="meter">{body}</div>;
+}
+
+/** How often a pass was read, against its limit if it has one. */
+export const readsText = (s: api.Share) => (s.max_accesses != null ? `${s.access_count} of ${s.max_accesses}` : String(s.access_count));
+
+/** The newest pass that still works, in a framed dawn: its scope, its limits and its code. */
+export function LatestPass({ share, name }: { share: api.Share; name: string }) {
+  const reads = share.max_accesses != null ? `${readsText(share)} reads` : `${share.access_count} ${share.access_count === 1 ? "read" : "reads"}`;
+  return (
+    <section aria-labelledby="latest-h" className="scene flex flex-wrap items-center gap-5 !rounded-2xl px-5 pb-8 pt-6 sm:px-7">
+      <Landscape height={58} />
+      <div className="relative min-w-0 flex-[1_1_220px] pb-8">
+        <p className="label">Latest pass</p>
+        <h2 id="latest-h" className="h-display mt-0.5 break-words text-[28px] !leading-[1.15]">{name}</h2>
+      </div>
+      <div className="scene-card relative flex min-w-0 flex-[0_1_480px] items-center justify-between gap-5 px-5 py-4">
+        <div className="min-w-0">
+          <p className="font-extrabold">{SCOPE_NAME[share.scope] ?? share.scope} scope</p>
+          <p className="text-fg-2">{reads}, {share.expires_at ? `expires ${fmt(share.expires_at)}` : "no expiry"}</p>
+          <Link href={`/dashboard/passes/?pass=${share.id}`} className="inline-flex min-h-11 items-center text-sm font-bold text-deep underline">Open this pass</Link>
+        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={api.getQRCodeURL(share.token)} alt="QR code of the latest pass" width={84} height={84} className="flex-none" />
+      </div>
+    </section>
   );
 }
 

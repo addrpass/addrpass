@@ -72,18 +72,18 @@ export default function HowItWorks() {
       <div className="flex flex-wrap items-start gap-x-10 gap-y-6 pt-8">
         <nav aria-label="On this page" className="top-24 flex flex-[0_0_190px] flex-col gap-1 text-[14.5px] font-semibold text-fg-2 lg:sticky">
           <span className="label px-2.5 py-1.5 text-fg-3">Start</span>
-          <a href="#overview" className="rounded-lg px-2.5 py-2 hover:bg-white/70">Overview</a>
+          <a href="#overview" className="rounded-lg px-2.5 py-2 hover:bg-bg-2">Overview</a>
           <span className="label mt-3 px-2.5 py-1.5 text-fg-3">Steps</span>
           {STEPS.map((s) => (
-            <a key={s.n} href={`#step-${s.n}`} className="rounded-lg px-2.5 py-2 hover:bg-white/70">
+            <a key={s.n} href={`#step-${s.n}`} className="rounded-lg px-2.5 py-2 hover:bg-bg-2">
               {s.n} · {s.name}
             </a>
           ))}
           <span className="label mt-3 px-2.5 py-1.5 text-fg-3">Guides</span>
-          <a href="#chain" className="rounded-lg px-2.5 py-2 hover:bg-white/70">Passing a delivery on</a>
+          <a href="#chain" className="rounded-lg px-2.5 py-2 hover:bg-bg-2">Passing a delivery on</a>
           <span className="label mt-3 px-2.5 py-1.5 text-fg-3">Reference</span>
-          <a href="#scopes" className="rounded-lg px-2.5 py-2 hover:bg-white/70">Scopes</a>
-          <a href="https://github.com/addrpass/addrpass/blob/main/apps/api/openapi.yaml" className="rounded-lg px-2.5 py-2 hover:bg-white/70">API reference</a>
+          <a href="#scopes" className="rounded-lg px-2.5 py-2 hover:bg-bg-2">Scopes</a>
+          <a href="https://github.com/addrpass/addrpass/blob/main/apps/api/openapi.yaml" className="rounded-lg px-2.5 py-2 hover:bg-bg-2">API reference</a>
         </nav>
 
         <main className="flex min-w-0 flex-[1_1_560px] flex-col gap-8 pb-10">

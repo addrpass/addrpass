@@ -23,7 +23,6 @@ const fr: Landing = {
     language: "Langue",
   },
   hero: {
-    kicker: "Pour les particuliers, les commerçants et les transporteurs",
     title: ["Partagez un jeton.", "Pas une adresse."],
     lead: "Un jeton remplace votre adresse chez le commerçant, chez le transporteur et sur l’étiquette. Le livreur le scanne à la porte. Puis il expire.",
     watch: "Voir le film",

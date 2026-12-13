@@ -203,6 +203,9 @@ export default function PassesPage() {
   const [creating, setCreating] = useState(false);
   const [onlyLive, setOnlyLive] = useState(false);
 
+  // The overview links to one pass: /dashboard/passes/?pass=<id>.
+  useEffect(() => setSelected(new URLSearchParams(window.location.search).get("pass")), []);
+
   const byId = new Map(data?.addresses.map((a) => [a.id, a]));
   const rows = data?.shares.filter((s) => !onlyLive || passStatus(s).live) ?? [];
   const current = data?.shares.find((s) => s.id === selected) ?? null;

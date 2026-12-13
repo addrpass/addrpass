@@ -23,7 +23,6 @@ const en = {
     language: "Language",
   },
   hero: {
-    kicker: "For people, retailers and carriers",
     title: ["Share a token.", "Not an address."],
     lead: "One token replaces your address at the shop, at the carrier and on the label. The courier reads it at the door. Then it expires.",
     watch: "Watch the film",

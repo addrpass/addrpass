@@ -22,7 +22,6 @@ const nl: Landing = {
     language: "Taal",
   },
   hero: {
-    kicker: "Voor particulieren, winkels en vervoerders",
     title: ["Deel een token.", "Geen adres."],
     lead: "Eén token vervangt uw adres bij de winkel, bij de vervoerder en op het etiket. De bezorger scant het aan de deur. Daarna verloopt het.",
     watch: "Bekijk de film",

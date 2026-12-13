@@ -28,7 +28,7 @@ export default function FilmSection({ film, t, steps, length, stepLengths, narra
 
   return (
     <>
-      <section id="film" className="pane mt-24" aria-labelledby="film-h">
+      <section id="film" className="sec" aria-labelledby="film-h">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
           <h2 id="film-h" className="h2">{t.title}</h2>
           <span className="label text-deep">{t.film} · {length} · {narrated ? t.narrated : t.captioned}</span>
@@ -38,7 +38,7 @@ export default function FilmSection({ film, t, steps, length, stepLengths, narra
         </div>
       </section>
 
-      <section id="steps" className="pane" aria-labelledby="steps-h">
+      <section id="steps" className="sec" aria-labelledby="steps-h">
         <h2 id="steps-h" className="h2">{steps.title}</h2>
         <ol className="grid gap-3.5 [grid-template-columns:repeat(auto-fit,minmax(190px,1fr))]">
           {STEPS.map((s, i) => (

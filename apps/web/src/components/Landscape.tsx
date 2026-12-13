@@ -1,24 +1,11 @@
-/** The dawn hills behind marketing pages. Decorative. */
-export default function Landscape({ id = "h", className = "mk-hills" }: { id?: string; className?: string }) {
+/** The dawn hills at the foot of a .scene. Decorative. `height` in pixels. */
+export default function Landscape({ height }: { height: number }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 1440 520" preserveAspectRatio="none" className={className}>
-      <defs>
-        <linearGradient id={`${id}-b`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#FF9FB6" />
-          <stop offset="1" stopColor="#FF7E6B" />
-        </linearGradient>
-        <linearGradient id={`${id}-l`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#8E9BFF" />
-          <stop offset="1" stopColor="#3B36B8" />
-        </linearGradient>
-        <linearGradient id={`${id}-r`} x1="1" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#4A3FC4" />
-          <stop offset="1" stopColor="#1B1440" />
-        </linearGradient>
-      </defs>
-      <path d="M0 200 C 260 90, 560 130, 800 180 S 1220 110 1440 170 V520 H0Z" fill={`url(#${id}-b)`} />
-      <path d="M0 250 C 220 220, 430 310, 660 430 L 760 520 H0Z" fill={`url(#${id}-l)`} />
-      <path d="M1440 220 C 1210 250, 1010 360, 780 520 H1440Z" fill={`url(#${id}-r)`} />
+    <svg aria-hidden="true" viewBox="0 0 1440 420" preserveAspectRatio="none" className="scene-hills" style={{ height }}>
+      <path d="M0 150C180 60 330 70 520 140S900 210 1090 110 1330 60 1440 100V420H0Z" fill="#FFB3BE" />
+      <path d="M0 240C160 170 300 150 470 200S800 310 1000 220 1290 130 1440 170V420H0Z" fill="#FF8F8A" />
+      <path d="M0 270C200 250 360 280 560 330S930 330 1130 260 1350 220 1440 240V420H0Z" fill="#6F6BE0" />
+      <path d="M0 360C260 310 480 330 760 375S1230 370 1440 320V420H0Z" fill="#2C2478" />
     </svg>
   );
 }
