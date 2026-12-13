@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { Spinner } from "@/components/AuthCard";
+import Landscape from "@/components/Landscape";
 import { Mark } from "@/components/Logo";
 import * as api from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -144,11 +145,15 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             {foot}
           </div>
         )}
-        <aside className="sticky top-0 hidden h-screen flex-col gap-6 overflow-y-auto border-r border-line bg-white px-3 py-5 lg:flex">
-          <a href="/" className="flex items-center gap-2.5 px-3 text-[17px] font-extrabold"><Mark size={26} />AddrPass</a>
-          {nav}
-          <span className="flex-1" />
-          {foot}
+        <aside className="sticky top-0 hidden h-screen border-r border-line bg-[#f6f3fe] lg:block">
+          {/* The menu scrolls above the hills. A short window has no room for them. */}
+          <div className="hidden [@media(min-height:800px)]:block"><Landscape height={120} /></div>
+          <div className="relative flex h-full flex-col [@media(min-height:800px)]:h-[calc(100%-120px)] gap-5 overflow-y-auto px-3 py-5">
+            <a href="/" className="flex items-center gap-2.5 px-3 text-[17px] font-extrabold"><Mark size={26} />AddrPass</a>
+            {nav}
+            <span className="flex-1" />
+            {foot}
+          </div>
         </aside>
         <main className="mx-auto flex w-full max-w-[1080px] flex-col gap-6 px-4 py-8 sm:px-8">{children}</main>
       </div>

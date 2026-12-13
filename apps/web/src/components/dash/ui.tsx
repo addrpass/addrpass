@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import Landscape from "@/components/Landscape";
-import * as api from "@/lib/api";
+import type * as api from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 export const SCOPE_NAME: Record<string, string> = { full: "Full", delivery: "Delivery", zone: "Zone", verify: "Verify" };
@@ -195,29 +194,6 @@ export function Meter({ label, used, limit, href }: { label: string; used: numbe
 
 /** How often a pass was read, against its limit if it has one. */
 export const readsText = (s: api.Share) => (s.max_accesses != null ? `${s.access_count} of ${s.max_accesses}` : String(s.access_count));
-
-/** The newest pass that still works, in a framed dawn: its scope, its limits and its code. */
-export function LatestPass({ share, name }: { share: api.Share; name: string }) {
-  const reads = share.max_accesses != null ? `${readsText(share)} reads` : `${share.access_count} ${share.access_count === 1 ? "read" : "reads"}`;
-  return (
-    <section aria-labelledby="latest-h" className="scene flex flex-wrap items-center gap-5 !rounded-2xl px-5 pb-8 pt-6 sm:px-7">
-      <Landscape height={58} />
-      <div className="relative min-w-0 flex-[1_1_220px] pb-8">
-        <p className="label">Latest pass</p>
-        <h2 id="latest-h" className="h-display mt-0.5 break-words text-[28px] !leading-[1.15]">{name}</h2>
-      </div>
-      <div className="scene-card relative flex min-w-0 flex-[0_1_480px] items-center justify-between gap-5 px-5 py-4">
-        <div className="min-w-0">
-          <p className="font-extrabold">{SCOPE_NAME[share.scope] ?? share.scope} scope</p>
-          <p className="text-fg-2">{reads}, {share.expires_at ? `expires ${fmt(share.expires_at)}` : "no expiry"}</p>
-          <Link href={`/dashboard/passes/?pass=${share.id}`} className="inline-flex min-h-11 items-center text-sm font-bold text-deep underline">Open this pass</Link>
-        </div>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={api.getQRCodeURL(share.token)} alt="QR code of the latest pass" width={84} height={84} className="flex-none" />
-      </div>
-    </section>
-  );
-}
 
 export function ActivityRow({ l, where }: { l: api.AccessLog; where?: string }) {
   return (

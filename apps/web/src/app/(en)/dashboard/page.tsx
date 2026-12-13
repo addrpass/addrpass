@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { AddressDialog, PassDialog } from "@/components/dash/forms";
-import { ActivityRow, LatestPass, Loading, Meter, PageHead, SCOPE_NAME, fmtDay, passStatus, readsText, useLoad } from "@/components/dash/ui";
+import { ActivityRow, Loading, Meter, PageHead, SCOPE_NAME, fmtDay, passStatus, readsText, useLoad } from "@/components/dash/ui";
 import * as api from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -27,8 +27,6 @@ export default function OverviewPage() {
   const byId = new Map(data?.addresses.map((a) => [a.id, a]));
   const shareAddr = new Map(data?.shares.map((s) => [s.id, byId.get(s.address_id)]));
   const nameOf = (s: api.Share) => byId.get(s.address_id)?.label || byId.get(s.address_id)?.line1 || "Pass";
-  // The list comes newest first. An answer to an address request has no link, so it has no code to show.
-  const latest = data?.shares.find((s) => passStatus(s).live && !s.request_id && !s.held_by);
   const live = data?.shares.filter((s) => passStatus(s).live).length ?? 0;
 
   return (
@@ -61,8 +59,6 @@ export default function OverviewPage() {
               </ol>
             </section>
           )}
-
-          {latest && <LatestPass share={latest} name={nameOf(latest)} />}
 
           <section aria-label="Plan usage" className="panel meters">
             <Meter label="Addresses" used={data.usage.addresses_used ?? data.addresses.length} limit={data.usage.addresses_limit ?? -1} href="/dashboard/addresses" />

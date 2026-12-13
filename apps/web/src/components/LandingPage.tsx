@@ -13,10 +13,9 @@ import type { Locale } from "@/lib/locales";
 
 function PassPreview({ t }: { t: Landing["preview"] }) {
   return (
-    <section aria-label={t.aria} className="scene mt-11 px-4 pb-24 pt-5 sm:px-10 sm:pt-12 lg:px-[88px] lg:pb-40 lg:pt-[72px]">
-      <Landscape height={330} />
-      <div className="relative flex flex-col gap-4 md:flex-row">
-        <div className="scene-card flex min-w-0 flex-[1_1_0] flex-col gap-2 px-7 py-6">
+    <section aria-label={t.aria} className="mx-auto mt-12 w-full max-w-[980px]">
+      <div className="flex flex-col gap-4 md:flex-row">
+        <div className="mist-card flex min-w-0 flex-[1_1_0] flex-col gap-2 px-7 py-6">
           <span className="label text-fg-3">{t.stored}</span>
           <p className="text-[17px] font-semibold leading-relaxed">
             Keizersgracht 221-B
@@ -30,7 +29,7 @@ function PassPreview({ t }: { t: Landing["preview"] }) {
         <span aria-hidden="true" className="flex h-11 w-11 flex-none rotate-90 items-center justify-center self-center rounded-[10px] bg-ink text-white md:rotate-0">
           <Arrow />
         </span>
-        <div className="scene-card min-w-0 flex-[2_1_0] px-5 py-6 sm:px-7">
+        <div className="mist-card min-w-0 flex-[2_1_0] px-5 py-6 sm:px-7">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
               <div className="flex items-center gap-2.5">
@@ -72,31 +71,35 @@ export default function LandingPage({ locale }: { locale: Locale }) {
   return (
     <div className="mk">
       <MarketingNav t={t.nav} locale={locale} />
-      <div className="mk-wrap pb-16 pt-12 sm:pt-[72px]">
-        <header className="flex flex-wrap items-end gap-x-14 gap-y-7">
-          <h1 className={`h-display min-w-0 flex-[1_1_560px] !leading-none !tracking-[-0.04em] ${long ? "text-[clamp(36px,4.8vw,66px)]" : "text-[clamp(44px,6.2vw,88px)]"}`}>
-            {t.hero.title[0]}
-            <br />
-            {t.hero.title[1]}
-          </h1>
-          <div className="flex min-w-0 flex-[1_1_340px] flex-col gap-5">
-            <p className="text-lg text-fg-2 [text-wrap:pretty]">{t.hero.lead}</p>
-            <div className="flex flex-wrap gap-3">
+      <header className="mist">
+        <Landscape height={360} />
+        <div className="mk-wrap pb-24 pt-14 sm:pb-28 sm:pt-[72px]">
+          <div className="flex flex-col items-center gap-[22px] text-center">
+            <h1 className={`h-display !leading-none !tracking-[-0.04em] ${long ? "text-[clamp(34px,4.8vw,66px)]" : "text-[clamp(44px,5.7vw,80px)]"}`}>
+              {t.hero.title[0]}
+              <br />
+              {t.hero.title[1]}
+            </h1>
+            <p className="max-w-[560px] text-[19px] text-fg-2 [text-wrap:pretty]">{t.hero.lead}</p>
+            <div className="flex flex-wrap justify-center gap-3">
               <Link href="/register" className="btn btn-lg">{t.nav.create}</Link>
               <a href="#film" className="btn btn-quiet btn-lg">{t.hero.watch} · {film.length.film}</a>
             </div>
+            <p className="text-[15px] font-semibold text-fg-2">{t.hero.free}</p>
           </div>
-        </header>
+          <PassPreview t={t.preview} />
+        </div>
+      </header>
 
-        <PassPreview t={t.preview} />
-        <p className="mt-4 text-[15px] font-semibold text-fg-3">{t.hero.free}</p>
+      <main className="flex flex-col gap-20 pt-20 sm:gap-24 sm:pt-[88px]">
+        <FilmSection film={film.flow} t={t.film} steps={t.steps} length={film.length.film} stepLengths={film.length.steps} narrated={film.narrated.film} />
 
-        <main className="mt-20 flex flex-col gap-20 sm:mt-24 sm:gap-24">
-          <section id="audiences" className="sec" aria-labelledby="aud-h">
+        <section id="audiences" className="bg-[#f4f1fc] py-20" aria-labelledby="aud-h">
+          <div className="sec">
             <h2 id="aud-h" className="h2">{t.audiences.title}</h2>
             <div className="grid gap-x-11 gap-y-10 [grid-template-columns:repeat(auto-fit,minmax(270px,1fr))]">
               {t.audiences.items.map((a, i) => (
-                <article key={AUDIENCES[i].id} id={AUDIENCES[i].id} className="flex flex-col gap-3 border-t-2 border-ink pt-5">
+                <article key={AUDIENCES[i].id} id={AUDIENCES[i].id} className="flex flex-col gap-3">
                   <span className="label text-deep">{a.kicker}</span>
                   <h3 className="h-display text-[25px] !leading-[1.12] !tracking-[-0.02em]">{a.title}</h3>
                   <ul className="mb-2 flex flex-1 flex-col text-fg-2">
@@ -111,103 +114,101 @@ export default function LandingPage({ locale }: { locale: Locale }) {
                 </article>
               ))}
             </div>
-          </section>
+          </div>
+        </section>
 
-          <FilmSection film={film.flow} t={t.film} steps={t.steps} length={film.length.film} stepLengths={film.length.steps} narrated={film.narrated.film} />
+        <section id="chain" className="sec" aria-labelledby="chain-h">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+            <h2 id="chain-h" className="h2">{t.chain.title}</h2>
+            <span className="label text-deep">{t.film.film} · {film.length.chain} · {film.narrated.chain ? t.film.narrated : t.film.captioned}</span>
+          </div>
+          <p className="max-w-[660px] text-ink-2">
+            {t.chain.lead}
+          </p>
+          <FilmPlayer film={film.chain} label={t.chain.aria} />
+          <Link href="/how-it-works#chain" hrefLang="en" className="btn btn-quiet self-start">
+            {t.chain.guide}
+            {inEnglish}
+          </Link>
+        </section>
 
-          <section id="chain" className="sec" aria-labelledby="chain-h">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
-              <h2 id="chain-h" className="h2">{t.chain.title}</h2>
-              <span className="label text-deep">{t.film.film} · {film.length.chain} · {film.narrated.chain ? t.film.narrated : t.film.captioned}</span>
-            </div>
-            <p className="max-w-[660px] text-ink-2">
-              {t.chain.lead}
-            </p>
-            <FilmPlayer film={film.chain} label={t.chain.aria} />
-            <Link href="/how-it-works#chain" hrefLang="en" className="btn btn-quiet self-start">
-              {t.chain.guide}
-              {inEnglish}
-            </Link>
-          </section>
-
-          <section id="who" className="sec" aria-labelledby="who-h">
-            <h2 id="who-h" className="h2">{t.who.title}</h2>
-            <div className="panel overflow-x-auto">
-              <table className="t min-w-[620px] text-[15px]">
-                <thead>
-                  <tr>
-                    <th scope="col" className="w-[16%]">{t.who.head[0]}</th>
-                    <th scope="col" className="w-[27%]">{t.who.head[1]}</th>
-                    <th scope="col" className="w-[36%]">{t.who.head[2]}</th>
-                    <th scope="col" className="w-[21%]">{t.who.head[3]}</th>
+        <section id="who" className="sec" aria-labelledby="who-h">
+          <h2 id="who-h" className="h2">{t.who.title}</h2>
+          <div className="panel overflow-x-auto">
+            <table className="t min-w-[620px] text-[15px]">
+              <thead>
+                <tr>
+                  <th scope="col" className="w-[16%]">{t.who.head[0]}</th>
+                  <th scope="col" className="w-[27%]">{t.who.head[1]}</th>
+                  <th scope="col" className="w-[36%]">{t.who.head[2]}</th>
+                  <th scope="col" className="w-[21%]">{t.who.head[3]}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {t.who.rows.map((r) => (
+                  <tr key={r[0]}>
+                    <th scope="row" className="font-extrabold">{r[0]}</th>
+                    <td>{r[1]}</td>
+                    <td>{r[2]}</td>
+                    <td>{r[3]}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {t.who.rows.map((r) => (
-                    <tr key={r[0]}>
-                      <th scope="row" className="font-extrabold">{r[0]}</th>
-                      <td>{r[1]}</td>
-                      <td>{r[2]}</td>
-                      <td>{r[3]}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
 
-          <section id="scopes" className="sec" aria-labelledby="scopes-h">
-            <h2 id="scopes-h" className="h2">{t.scopes.title}</h2>
-            <p className="max-w-[640px] text-ink-2">{t.scopes.lead}</p>
-            <div className="panel overflow-x-auto">
-              <table className="t min-w-[560px] text-[15px]">
-                <thead>
-                  <tr>
-                    <th scope="col" className="w-[18%]">{t.scopes.head[0]}</th>
-                    <th scope="col" className="w-[44%]">{t.scopes.head[1]}</th>
-                    <th scope="col" className="w-[38%]">{t.scopes.head[2]}</th>
+        <section id="scopes" className="sec" aria-labelledby="scopes-h">
+          <h2 id="scopes-h" className="h2">{t.scopes.title}</h2>
+          <p className="max-w-[640px] text-ink-2">{t.scopes.lead}</p>
+          <div className="panel overflow-x-auto">
+            <table className="t min-w-[560px] text-[15px]">
+              <thead>
+                <tr>
+                  <th scope="col" className="w-[18%]">{t.scopes.head[0]}</th>
+                  <th scope="col" className="w-[44%]">{t.scopes.head[1]}</th>
+                  <th scope="col" className="w-[38%]">{t.scopes.head[2]}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {t.scopes.rows.map((r) => (
+                  <tr key={r[0]}>
+                    <th scope="row" className="font-extrabold">{r[0]}</th>
+                    <td>{r[1]}</td>
+                    <td>{r[2]}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {t.scopes.rows.map((r) => (
-                    <tr key={r[0]}>
-                      <th scope="row" className="font-extrabold">{r[0]}</th>
-                      <td>{r[1]}</td>
-                      <td>{r[2]}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
 
-          <section id="spec" className="sec" aria-labelledby="spec-h">
-            <h2 id="spec-h" className="h2">{t.spec.title}</h2>
-            <dl className="border-t-2 border-ink">
-              {t.spec.rows.map(([k, v]) => (
-                <div key={k} className="flex flex-wrap gap-x-6 gap-y-1 border-b border-line py-3.5">
-                  <dt className="label w-40 flex-none pt-1 text-fg-2">{k}</dt>
-                  <dd className="min-w-0 flex-[1_1_300px]">{v}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
+        <section id="spec" className="sec" aria-labelledby="spec-h">
+          <h2 id="spec-h" className="h2">{t.spec.title}</h2>
+          <dl className="border-t-2 border-ink">
+            {t.spec.rows.map(([k, v]) => (
+              <div key={k} className="flex flex-wrap gap-x-6 gap-y-1 border-b border-line py-3.5">
+                <dt className="label w-40 flex-none pt-1 text-fg-2">{k}</dt>
+                <dd className="min-w-0 flex-[1_1_300px]">{v}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
 
-          <section id="pricing" className="sec" aria-labelledby="pricing-h">
-            <h2 id="pricing-h" className="h2">{t.pricing.title}</h2>
-            <Plans t={t.pricing} />
-          </section>
+        <section id="pricing" className="sec" aria-labelledby="pricing-h">
+          <h2 id="pricing-h" className="h2">{t.pricing.title}</h2>
+          <Plans t={t.pricing} />
+        </section>
 
-          <section className="scene px-6 pb-[210px] pt-16 text-center sm:pt-20">
-            <Landscape height={190} />
-            <div className="relative flex flex-col items-center gap-5">
-              <h2 className="h-display text-[clamp(34px,4.6vw,64px)]">{t.closing.title}</h2>
-              <Link href="/register" className="btn btn-lg">{t.nav.create}</Link>
-              <span className="text-sm font-semibold text-ink-2">{t.closing.free}</span>
-            </div>
-          </section>
-        </main>
-      </div>
+        <section className="mist">
+          <Landscape height={230} />
+          <div className="mk-wrap flex flex-col items-center gap-5 pb-[260px] pt-10 text-center">
+            <h2 className="h-display text-[clamp(36px,4.6vw,64px)]">{t.closing.title}</h2>
+            <Link href="/register" className="btn btn-lg">{t.nav.create}</Link>
+            <span className="text-sm font-semibold text-fg-2">{t.closing.free}</span>
+          </div>
+        </section>
+      </main>
       <Footer locale={locale} t={t} />
     </div>
   );

@@ -24,11 +24,11 @@ test("a person stores an address, issues a pass, and a friend opens the link", {
     await expect(passDetail(page)).toContainText("Active");
   });
 
-  await test.step("the overview shows the latest pass and leads to it", async () => {
+  await test.step("the overview lists the pass and leads to it", async () => {
     await openSection(page, "Overview");
-    const latest = page.getByRole("region", { name: "Home" });
-    await expect(latest).toContainText("Zone scope");
-    await latest.getByRole("link", { name: "Open this pass" }).click();
+    const row = page.getByRole("region", { name: "Passes", exact: true }).getByRole("row").filter({ hasText: "Home" });
+    await expect(row).toContainText("Zone");
+    await row.getByRole("link", { name: "Home" }).click();
     expect(await passDetail(page).getByLabel("Pass link").inputValue()).toBe(link);
   });
 

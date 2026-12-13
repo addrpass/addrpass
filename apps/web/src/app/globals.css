@@ -2,9 +2,9 @@
 
 /*
  * AddrPass design tokens. Ink fills and calls to action; violet is for thin
- * strokes and indicators only. Pages are white. The dawn landscape appears only
- * inside a frame (.scene): on the landing page, and behind the latest pass on
- * the dashboard overview. Consent and resolve never show it.
+ * strokes and indicators only. Pages are white. Pale violet hills open and close
+ * the landing page and stand at the foot of the dashboard menu. The dawn colours
+ * belong to the films and the article covers.
  */
 @theme {
   --color-ink: #1b1440;
@@ -225,7 +225,7 @@ body {
   top: 0;
   z-index: 40;
   background: #fff;
-  border-bottom: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line-2);
 }
 .mk-wrap {
   position: relative;
@@ -233,20 +233,19 @@ body {
   margin-inline: auto;
   padding-inline: 24px;
 }
-/* The dawn, always inside a frame: the page around it stays white. */
-.scene {
+/* Pale hills at the foot of a full-width band: the opening and the end of the landing page. */
+.mist {
   position: relative;
   overflow: hidden;
-  border-radius: 20px;
-  background: linear-gradient(#bfcbff 0%, #dccbf8 38%, #ffcfdc 70%, #ffddb0 100%);
+  background: linear-gradient(#fff 0%, #f6f3fe 55%, #efeafd 100%);
 }
-.scene-hills {
+.hills {
   position: absolute;
   left: 0;
   bottom: 0;
   width: 100%;
 }
-.scene-card {
+.mist-card {
   background: #fff;
   border-radius: 14px;
   box-shadow: 0 0 0 1px rgba(27, 20, 64, 0.08), 0 28px 56px -24px rgba(27, 20, 64, 0.45);
@@ -255,6 +254,10 @@ body {
   display: flex;
   flex-direction: column;
   gap: 24px;
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+  padding-inline: 24px;
 }
 .tile {
   background: #fff;
