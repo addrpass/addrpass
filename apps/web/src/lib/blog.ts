@@ -28,6 +28,8 @@ export type Post = {
   /** ISO date. */
   date: string;
   minutes: number;
+  /** What the cover shows, for those who do not see it. The picture is drawn by scripts/covers.mjs. */
+  cover: string;
   body: Block[];
   /** Numbered from 1, in this order: [^1] is the first. */
   sources: { label: string; href: string }[];
@@ -48,6 +50,7 @@ export const POSTS: Post[] = [
       "Card numbers became tokens. Email and phone numbers got relays. The home address is still typed in full, copied by every party and printed on the box. Three countries show that this is changing.",
     date: "2026-12-13",
     minutes: 7,
+    cover: "A card number and a phone number covered by dots, above an address written out in full.",
     body: [
       { p: "Consider what a shop receives when a customer orders a pair of shoes. It no longer receives the card number; it receives a token that is valid for that shop alone. Visa issued its ten billionth such token in 2024, and by its own count 29% of the transactions it processes now run on tokens instead of card numbers.[^1]" },
       { p: "An email address can be a relay that its owner switches off. In a ride-hailing app, the driver calls a masked number that stops working when the ride ends. One after another, the identifiers that used to be copied into every database have been replaced by references that remain under the owner's control." },
@@ -116,6 +119,7 @@ export const POSTS: Post[] = [
       "Since 2023 a national standard says a parcel label must not show a name, phone number and address in full, in a market of more than 170 billion parcels a year.",
     date: "2026-12-13",
     minutes: 7,
+    cover: "A parcel with a label on which parts of the name, the phone number and the address are covered.",
     body: [
       { h: "The problem" },
       { p: "By the mid-2010s a Chinese parcel label was a small file of personal data: a full name, a mobile number and a street address, in plain print, on the outside of a box. Anyone who handled the box, or found it in the bin, could read all three. When Cainiao announced its answer, it said that the aim was to prevent the theft of personal data.[^1]" },
@@ -189,6 +193,7 @@ export const POSTS: Post[] = [
       "Japan Post offers every resident a short code that stands for their address, and Japan's largest marketplace has shipped parcels between strangers without showing an address since 2016.",
     date: "2026-12-13",
     minutes: 7,
+    cover: "The code ABC-12D6. A dotted line leads to the outline of an old house, a solid line to the new one.",
     body: [
       { h: "The problem" },
       { p: "A Japanese address is long, has several valid spellings and is tedious to type. It also changes: people move, and every shop, bank and insurer that holds the old address has to be told." },
@@ -263,6 +268,7 @@ export const POSTS: Post[] = [
       "India's Department of Posts has proposed an address infrastructure in which an address is shared like a permission: by consent, with one party, for a set time, and revocable.",
     date: "2026-12-13",
     minutes: 7,
+    cover: "A grid of sixteen letters and digits, and a consent slip for name@suffix: one shop, one delivery, until Friday, with the buttons Allow and Revoke.",
     body: [
       { h: "The problem" },
       { p: "India has a great many addresses that do not fit a form. Many are descriptions: a landmark, a lane, a neighbour's shop. Banks, shops and public services each keep their own version, typed by hand, and none of them is told when it changes." },
@@ -353,6 +359,7 @@ export const POSTS: Post[] = [
       "A shop database with more than 270,000 home addresses, a delivery box in a photo, and a programme of substitute addresses: three cases of what follows because an address cannot be changed.",
     date: "2026-12-13",
     minutes: 7,
+    cover: "A house at night, with a dozen map pins in the sky that all point to it.",
     body: [
       { p: "Most leaked data loses its value quickly: passwords are reset and cards are reissued. An address is different, because the only way to change it is to move. The three cases below show what that means in practice." },
       { h: "A shop database: Ledger, 2020" },
@@ -407,6 +414,9 @@ export const POSTS: Post[] = [
     ],
   },
 ];
+
+/** The cover of an article, 1.91:1 as link previews want it. */
+export const cover = (p: Post) => ({ src: `/covers/${p.slug}.jpg`, width: 1456, height: 762 });
 
 export const post = (slug: string) => POSTS.find((p) => p.slug === slug);
 

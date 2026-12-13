@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import MarketingPage from "@/components/MarketingPage";
-import { inline, longDate, post, POSTS, type Block } from "@/lib/blog";
+import { cover, inline, longDate, post, POSTS, type Block } from "@/lib/blog";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -13,11 +13,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const p = post((await params).slug);
   if (!p) return {};
   const url = `/blog/${p.slug}/`;
+  const { src, width, height } = cover(p);
+  const image = { url: src, width, height, alt: p.cover };
   return {
     title: p.title.replace(/\.$/, ""),
     description: p.summary,
     alternates: { canonical: url },
-    openGraph: { type: "article", title: p.title, description: p.summary, url, publishedTime: p.date, images: [{ url: "/film/poster.jpg", width: 720, height: 405 }] },
+    openGraph: { type: "article", title: p.title, description: p.summary, url, publishedTime: p.date, images: [image] },
+    twitter: { card: "summary_large_image", images: [image] },
   };
 }
 
@@ -91,6 +94,7 @@ export default async function Article({ params }: Props) {
     "@type": "Article",
     headline: p.title,
     description: p.summary,
+    image: `https://addrpass.com${cover(p).src}`,
     datePublished: p.date,
     author: { "@type": "Organization", name: "AddrPass", url: "https://addrpass.com" },
     publisher: { "@type": "Organization", name: "Omelas", url: "https://omelas.tech" },
@@ -100,7 +104,8 @@ export default async function Article({ params }: Props) {
     <MarketingPage>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, "\\u003c") }} />
       <main className="mx-auto flex w-full max-w-3xl flex-col gap-6 pb-6 pt-4">
-        <article className="panel px-6 py-10 sm:px-10">
+        <article className="panel overflow-hidden px-6 pb-10 sm:px-10">
+          <img {...cover(p)} alt={p.cover} fetchPriority="high" className="-mx-6 mb-8 h-auto w-[calc(100%+3rem)] max-w-none sm:-mx-10 sm:w-[calc(100%+5rem)]" />
           <p className="label mb-3 text-deep">
             <Link href="/blog/" className="hover:underline">Blog</Link> · {p.kind}{p.place ? ` · ${p.place}` : ""}
           </p>

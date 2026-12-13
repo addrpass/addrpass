@@ -1,10 +1,11 @@
-// Draws the cover of each blog article, for Substack. Two sizes of one drawing:
-// N-slug.png          1456 × 1048, for the top of an article
-// N-slug-preview.png  1456 × 762 (1.91:1), for the "Social preview" setting
-// The preview is the band from y = 143 to y = 905, so everything that matters
+// Draws the cover of each blog article. Three files of one drawing:
+// public/covers/slug.jpg                      1456 × 762 (1.91:1), for the website
+// build/substack/covers/N-slug-preview.png    the same, for Substack
+// build/substack/covers/N-slug.png            1456 × 1048, the whole drawing
+// The first two are the band from y = 143 to y = 905, so everything that matters
 // sits inside it. No titles: Substack sets the title beside the picture.
 //
-//   node scripts/covers.mjs            → build/substack/covers/*.png
+//   node scripts/covers.mjs
 //
 // Uses the browser of the end-to-end tests (npm run setup in e2e/).
 import { mkdirSync } from "node:fs";
@@ -15,7 +16,9 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const { chromium } = createRequire(join(here, "../../../e2e/package.json"))("@playwright/test");
 const out = join(here, "..", "build", "substack", "covers");
+const site = join(here, "..", "public", "covers");
 mkdirSync(out, { recursive: true });
+mkdirSync(site, { recursive: true });
 
 const INK = "#1b1440", VIOLET = "#6c50d0", DEEP = "#4a3e8a", WASH = "#ebe5ff", CORAL = "#ff7e6b";
 
@@ -135,13 +138,15 @@ const COVERS = {
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1456, height: 1048 } });
+const clip = { x: 0, y: 143, width: 1456, height: 762 };
 let n = 0;
 for (const [slug, draw] of Object.entries(COVERS)) {
   await page.setContent(`<!doctype html><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700;800&family=JetBrains+Mono:wght@600&family=Nunito:wght@800&display=block"><style>body{margin:0}svg{display:block}</style><svg xmlns="http://www.w3.org/2000/svg" width="1456" height="1048">${draw()}</svg>`, { waitUntil: "networkidle" });
   await page.evaluate(() => document.fonts.ready);
   const file = join(out, `${++n}-${slug}.png`);
   await page.screenshot({ path: file });
-  await page.screenshot({ path: file.replace(".png", "-preview.png"), clip: { x: 0, y: 143, width: 1456, height: 762 } });
+  await page.screenshot({ path: file.replace(".png", "-preview.png"), clip });
+  await page.screenshot({ path: join(site, `${slug}.jpg`), type: "jpeg", quality: 86, clip });
   console.log(file);
 }
 await browser.close();

@@ -77,6 +77,24 @@ test("the menu reaches every public page, on a phone through the menu button", {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacy Policy");
 });
 
+test("every article has its cover, on the blog, on its own page and in a link preview", async ({ world }) => {
+  const page = await world.browserOf();
+  await page.goto("/blog/");
+  const covers = page.getByRole("main").locator("img");
+  await expect(covers).toHaveCount(5);
+  const articles = await page.getByRole("main").locator('a[href^="/blog/"]').evaluateAll((all) => all.map((a) => a.getAttribute("href")!));
+  expect(articles).toHaveLength(5);
+  for (const path of articles) {
+    await page.goto(path);
+    const slug = path.split("/")[2];
+    const picture = page.getByRole("article").getByRole("img");
+    await expect(picture).toHaveAttribute("src", `/covers/${slug}.jpg`);
+    await expect(picture).toHaveAttribute("alt", /.{20,}/);
+    await expect.poll(() => picture.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1456);
+    await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", `https://addrpass.com/covers/${slug}.jpg`);
+  }
+});
+
 test("the bar stays in view, and each of its links leads somewhere else", { tag: "@phone" }, async ({ world }) => {
   const page = await world.browserOf();
   await page.goto("/");

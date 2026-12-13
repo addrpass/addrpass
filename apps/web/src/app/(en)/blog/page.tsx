@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import MarketingPage from "@/components/MarketingPage";
-import { longDate, POSTS } from "@/lib/blog";
+import { cover, longDate, POSTS } from "@/lib/blog";
 
 export const metadata: Metadata = {
   title: "Blog",
@@ -22,21 +22,28 @@ export default function Blog() {
           </p>
         </header>
 
-        <Link href={`/blog/${lead.slug}/`} className="panel flex flex-col gap-3 p-6 transition-shadow hover:shadow-[0_18px_40px_-20px_rgba(27,20,64,0.35)] sm:p-9">
-          <span className="label text-fg-3">{lead.kind} · {lead.minutes} min</span>
-          <h2 className="h2 max-w-[760px]">{lead.title}</h2>
-          <p className="max-w-[720px] text-[16.5px] text-fg-2">{lead.summary}</p>
-          <span className="text-sm font-bold text-deep">Read the essay</span>
+        <Link href={`/blog/${lead.slug}/`} className="panel grid items-center overflow-hidden transition-shadow hover:shadow-[0_18px_40px_-20px_rgba(27,20,64,0.35)] lg:grid-cols-[1.15fr_1fr]">
+          {/* The title stands beside each cover, so the picture itself says nothing to a screen reader. */}
+          <img {...cover(lead)} alt="" fetchPriority="high" className="aspect-[1456/762] h-full w-full object-cover" />
+          <span className="flex flex-col gap-3 p-6 sm:p-9">
+            <span className="label text-fg-3">{lead.kind} · {lead.minutes} min</span>
+            <h2 className="h2">{lead.title}</h2>
+            <span className="text-[16.5px] text-fg-2">{lead.summary}</span>
+            <span className="text-sm font-bold text-deep">Read the essay</span>
+          </span>
         </Link>
 
         <ul className="grid gap-5 md:grid-cols-2">
           {rest.map((p) => (
             <li key={p.slug} className="flex">
-              <Link href={`/blog/${p.slug}/`} className="panel flex flex-1 flex-col gap-3 p-6 transition-shadow hover:shadow-[0_18px_40px_-20px_rgba(27,20,64,0.35)]">
+              <Link href={`/blog/${p.slug}/`} className="panel flex flex-1 flex-col overflow-hidden transition-shadow hover:shadow-[0_18px_40px_-20px_rgba(27,20,64,0.35)]">
+                <img {...cover(p)} alt="" loading="lazy" className="h-auto w-full" />
+                <span className="flex flex-1 flex-col gap-3 p-6">
                 <span className="label text-fg-3">{p.kind} · {p.place} · {p.minutes} min</span>
                 <h2 className="text-[22px] font-extrabold leading-tight tracking-tight">{p.title}</h2>
-                <p className="text-[15.5px] text-fg-2">{p.summary}</p>
+                <span className="text-[15.5px] text-fg-2">{p.summary}</span>
                 <span className="mt-auto pt-1 text-sm text-fg-3">{longDate(p.date)}</span>
+                </span>
               </Link>
             </li>
           ))}
