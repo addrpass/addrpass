@@ -56,7 +56,7 @@ test("the landing page speaks to people, retailers and carriers, and leads to si
   }
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav.getByRole("link", { name: "Sign in" })).toBeVisible();
-  await nav.getByRole("link", { name: "Create a pass" }).click();
+  await nav.getByRole("link", { name: "Get started" }).click();
   await expect(page.getByRole("heading", { name: "Create an account" })).toBeVisible();
 });
 
@@ -75,6 +75,25 @@ test("the menu reaches every public page, on a phone through the menu button", {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("How it works.");
   await page.getByRole("contentinfo").getByRole("link", { name: "Privacy", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Privacy Policy");
+});
+
+test("the bar stays in view, and each of its links leads somewhere else", { tag: "@phone" }, async ({ world }) => {
+  const page = await world.browserOf();
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const menu = nav.getByRole("button", { name: "Open menu" });
+  const follow = async (name: string, heading: string) => {
+    if (await menu.isVisible()) await menu.click();
+    await nav.getByRole("link", { name, exact: true }).click();
+    await expect(page.getByRole("heading", { name: heading })).toBeInViewport();
+    await expect(nav).toBeInViewport();
+  };
+  await follow("How it works", "The flow in one minute.");
+  await follow("Solutions", "One token. Three parties.");
+  // The same link works again after the visitor has scrolled away.
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+  await follow("Solutions", "One token. Three parties.");
+  await follow("Blog", "The case for a private address.");
 });
 
 test("the film of the delivery chain plays, with captions and a transcript", async ({ world }) => {
@@ -214,7 +233,7 @@ test("a signed-in visitor is recognised on the public pages", async ({ world }) 
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav.getByRole("link", { name: "Dashboard" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Sign in" })).toHaveCount(0);
-  await nav.getByRole("link", { name: "Create a pass" }).click();
+  await nav.getByRole("link", { name: "Dashboard" }).click();
   await expect(page.getByRole("heading", { name: /^Welcome/ })).toBeVisible();
 });
 
@@ -317,8 +336,8 @@ test.describe("a visitor whose browser asks for Dutch", () => {
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "AddrPass" }).click();
     await expect(page).toHaveURL(/\/nl\/$/);
     await page.goto("/pricing/");
-    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "People" }).click();
-    await expect(page).toHaveURL(/\/nl\/#people$/);
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Solutions" }).click();
+    await expect(page).toHaveURL(/\/nl\/#audiences$/);
   });
 });
 

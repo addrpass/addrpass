@@ -116,7 +116,7 @@ test("signing out and in again, with the session remembered in between", { tag: 
     await page.reload();
     await expect(page.getByRole("heading", { name: "Welcome, Mara" })).toBeVisible();
     await page.goto("/pricing/");
-    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Create a pass" })).toHaveAttribute("href", /\/dashboard/);
+    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", /\/dashboard/);
     await page.goto("/login/");
     await expect(page.getByRole("heading", { name: "Welcome, Mara" })).toBeVisible();
   });

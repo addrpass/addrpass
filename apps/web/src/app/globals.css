@@ -201,7 +201,8 @@ body {
 .mk {
   --sky-end: 1040px;
   position: relative;
-  overflow: hidden;
+  /* clip, not hidden: hidden makes this a scroll container, and the bar would no longer stick. */
+  overflow: clip;
   background: linear-gradient(
     #bfcbff 0,
     #e4c9f4 calc(var(--sky-end) * 0.4),

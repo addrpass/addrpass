@@ -11,9 +11,7 @@ const de: Landing = {
   nav: {
     main: "Hauptmenü",
     how: "So funktioniert es",
-    people: "Privat",
-    retailers: "Händler",
-    carriers: "Paketdienste",
+    solutions: "Lösungen",
     pricing: "Preise",
     docs: "Doku",
     signIn: "Anmelden",

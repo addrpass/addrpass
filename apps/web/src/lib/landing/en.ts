@@ -10,16 +10,14 @@ const en = {
   nav: {
     main: "Main",
     how: "How it works",
-    people: "People",
-    retailers: "Retailers",
-    carriers: "Carriers",
+    solutions: "Solutions",
     pricing: "Pricing",
     docs: "Docs",
     signIn: "Sign in",
     dashboard: "Dashboard",
     create: "Create a pass",
     /** The button in the bar. It shares a phone's width with the logo and the menu, so it is short. */
-    start: "Create a pass",
+    start: "Get started",
     open: "Open menu",
     close: "Close menu",
     language: "Language",

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useAuth } from "@/lib/auth";
 import type { Landing } from "@/lib/landing";
@@ -25,17 +26,18 @@ export default function MarketingNav({ t, locale }: Props) {
   const Home = locale ? Link : "a";
   const links: { as?: typeof Home; href: string; label: string; lang?: string }[] = [
     { as: Home, href: `${top}#film`, label: t.how },
-    { as: Home, href: `${top}#people`, label: t.people },
-    { as: Home, href: `${top}#retailers`, label: t.retailers },
-    { as: Home, href: `${top}#carriers`, label: t.carriers },
+    { as: Home, href: `${top}#audiences`, label: t.solutions },
     { href: english ? "/pricing" : `${top}#pricing`, label: t.pricing },
     { href: "/how-it-works", label: english ? t.docs : `${t.docs} (EN)`, lang: "en" },
+    { href: "/blog", label: english ? "Blog" : "Blog (EN)", lang: "en" },
   ];
+  const path = usePathname();
+  const here = (href: string) => (!href.includes("#") && path.startsWith(href) ? "page" : undefined);
   const [open, setOpen] = useState(false);
   const { user, loading } = useAuth();
-  // Until the session is known, show neither link, so a signed-in visitor
-  // never sees "Sign in" flash by.
-  const account: (typeof links)[number] | null = loading ? null : user ? { href: "/dashboard", label: t.dashboard } : { href: "/login", label: t.signIn };
+  // Not until the session is known, so a signed-in visitor never sees "Sign in"
+  // flash by. Signed in, the button is the way to the dashboard.
+  const account: (typeof links)[number] | null = loading || user ? null : { href: "/login", label: t.signIn };
   return (
     <nav aria-label={t.main} className="glass sticky top-2 z-40 rounded-2xl px-3 py-2">
       <div className="flex items-center gap-x-2 gap-y-2 sm:gap-x-6">
@@ -45,7 +47,7 @@ export default function MarketingNav({ t, locale }: Props) {
         </Home>
         <div className={`hidden flex-1 items-center gap-x-5 text-[14.5px] font-semibold text-ink-2 ${wide.links}`}>
           {links.map(({ as: Item = Link, ...l }) => (
-            <Item key={l.href} href={l.href} hrefLang={l.lang} className="rounded-md py-2 hover:text-deep">
+            <Item key={l.href} href={l.href} hrefLang={l.lang} aria-current={here(l.href)} className="rounded-md py-2 hover:text-deep aria-[current]:text-deep">
               {l.label}
             </Item>
           ))}
@@ -62,7 +64,7 @@ export default function MarketingNav({ t, locale }: Props) {
           </Link>
         )}
         <Link href={user ? "/dashboard" : "/register"} className="btn !min-h-11 whitespace-nowrap !rounded-lg !text-sm">
-          {t.start}
+          {user ? t.dashboard : t.start}
         </Link>
         <button
           type="button"
@@ -80,7 +82,7 @@ export default function MarketingNav({ t, locale }: Props) {
       {open && (
         <div id="mk-menu" className={`mt-2 flex flex-col border-t border-white/70 pt-2 text-[15px] font-semibold ${wide.menu}`}>
           {[...links, ...(account ? [account] : [])].map(({ as: Item = Link, ...l }) => (
-            <Item key={l.href} href={l.href} className="rounded-lg px-2 py-3" onClick={() => setOpen(false)}>
+            <Item key={l.href} href={l.href} hrefLang={l.lang} aria-current={here(l.href)} className="rounded-lg px-2 py-3 aria-[current]:text-deep" onClick={() => setOpen(false)}>
               {l.label}
             </Item>
           ))}
