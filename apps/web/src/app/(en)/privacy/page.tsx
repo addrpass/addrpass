@@ -11,7 +11,7 @@ export default function PrivacyPage() {
       <main className="panel mx-auto w-full max-w-3xl px-6 py-10 sm:px-10">
         <p className="label mb-3 text-deep">Legal</p>
         <h1 className="h-display mb-3 text-4xl">Privacy Policy</h1>
-        <p className="mb-10 text-sm text-fg-3">Last updated: March 26, 2026</p>
+        <p className="mb-10 text-sm text-fg-3">Last updated: December 13, 2026</p>
 
         <div className="prose-ap space-y-9 text-[15.5px] leading-relaxed text-fg-2">
           <section>
@@ -35,7 +35,7 @@ export default function PrivacyPage() {
           <section>
             <h2 className="text-ink">What data we do NOT collect</h2>
             <ul>
-              <li>We do not use cookies for tracking or advertising.</li>
+              <li>We do not use cookies for tracking or advertising. The only cookie we set is <code>lang</code>: it remembers the language you pick from the language menu, for up to 400 days.</li>
               <li>We do not use analytics services (no Google Analytics, no trackers).</li>
               <li>We do not sell, rent, or share your personal data with third parties.</li>
               <li>We do not use your data for advertising or profiling.</li>

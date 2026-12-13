@@ -11,6 +11,8 @@ const PAGES = [
   { path: "/pricing/", title: /Pricing/, heading: "Free for individuals. From $9 a month." },
   { path: "/how-it-works/", title: /How it works/, heading: "How it works." },
   { path: "/privacy/", title: /Privacy Policy/, heading: "Privacy Policy" },
+  { path: "/blog/", title: /Blog/, heading: "The case for a private address." },
+  { path: "/blog/china-privacy-waybill/", title: /China took the address off the parcel label/, heading: "China took the address off the parcel label." },
   { path: "/login/", title: /AddrPass/, heading: "Sign in" },
   { path: "/register/", title: /AddrPass/, heading: "Create an account" },
   { path: "/forgot/", title: /AddrPass/, heading: "Reset password" },
@@ -276,4 +278,60 @@ test("a visitor changes the language from the bar, on a phone from the menu", { 
   await choose("Menü öffnen", "Français", "Partagez un jeton. Pas une adresse.");
   await choose("Ouvrir le menu", "English", "Share a token. Not an address.");
   await expect(page).toHaveURL(/:\d+\/$/);
+});
+
+test.describe("a visitor whose browser asks for Dutch", () => {
+  test.use({ locale: "nl-NL" });
+
+  test("gets Dutch at the front door, and keeps another language once they pick it", async ({ world }) => {
+    const page = await world.browserOf();
+    const lang = page.locator("html");
+    await page.goto("/?utm_source=mail");
+    await expect(page).toHaveURL(/\/nl\/\?utm_source=mail$/);
+
+    // The link to a language is respected, and is not a choice.
+    await page.goto("/de/");
+    await expect(lang).toHaveAttribute("lang", "de");
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/nl\/$/);
+
+    // English too can be picked, over the language of the browser.
+    for (const { name, lang: picked, path } of [LANGUAGES[3], LANGUAGES[0]]) {
+      await page.getByRole("contentinfo").getByRole("link", { name, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`:\\d+${path}$`));
+      await page.goto("/");
+      await expect(page).toHaveURL(new RegExp(`:\\d+${path}$`));
+      await expect(lang).toHaveAttribute("lang", picked);
+    }
+    const [cookie] = (await page.context().cookies()).filter((c) => c.name === "lang");
+    expect(cookie.value).toBe("en");
+    expect(cookie.expires).toBeGreaterThan(Date.now() / 1000 + 300 * 24 * 3600);
+  });
+
+  test("comes back to Dutch from the English pages", async ({ world }) => {
+    const page = await world.browserOf();
+    await page.goto("/login/");
+    await page.getByRole("link", { name: "AddrPass" }).first().click();
+    await expect(page).toHaveURL(/\/nl\/$/);
+    await page.goto("/pricing/");
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "AddrPass" }).click();
+    await expect(page).toHaveURL(/\/nl\/$/);
+    await page.goto("/pricing/");
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "People" }).click();
+    await expect(page).toHaveURL(/\/nl\/#people$/);
+  });
+});
+
+test("the language of the browser follows its order of preference", async ({ world }) => {
+  const page = await world.browserOf();
+  for (const [accept, location] of [
+    ["fr-CH, fr;q=0.9, en;q=0.8", "/fr/"],
+    ["tr, es;q=0.5, de;q=0.7", "/de/"],
+    ["nl;q=0, tr", undefined],
+    ["tr, en;q=0.9, nl;q=0.8", undefined],
+    ["", undefined],
+  ] as const) {
+    const res = await page.request.get("/", { maxRedirects: 0, headers: { "Accept-Language": accept } });
+    expect([accept, res.status(), res.headers().location]).toEqual([accept, location ? 302 : 200, location]);
+  }
 });

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useAuth } from "@/lib/auth";
 import type { Landing } from "@/lib/landing";
-import { home, LANGUAGE, LOCALES, type Locale } from "@/lib/locales";
+import { choose, home, LANGUAGE, LOCALES, type Locale } from "@/lib/locales";
 import LanguageMenu from "./LanguageMenu";
 import { Mark } from "./Logo";
 
@@ -21,11 +21,13 @@ export default function MarketingNav({ t, locale }: Props) {
   const wide = english
     ? { links: "lg:flex", menu: "lg:hidden" }
     : { links: "xl:flex", menu: "xl:hidden" };
-  const links = [
-    { href: `${top}#film`, label: t.how },
-    { href: `${top}#people`, label: t.people },
-    { href: `${top}#retailers`, label: t.retailers },
-    { href: `${top}#carriers`, label: t.carriers },
+  // On the other pages, the way home is a full page load: see home().
+  const Home = locale ? Link : "a";
+  const links: { as?: typeof Home; href: string; label: string; lang?: string }[] = [
+    { as: Home, href: `${top}#film`, label: t.how },
+    { as: Home, href: `${top}#people`, label: t.people },
+    { as: Home, href: `${top}#retailers`, label: t.retailers },
+    { as: Home, href: `${top}#carriers`, label: t.carriers },
     { href: english ? "/pricing" : `${top}#pricing`, label: t.pricing },
     { href: "/how-it-works", label: english ? t.docs : `${t.docs} (EN)`, lang: "en" },
   ];
@@ -33,19 +35,19 @@ export default function MarketingNav({ t, locale }: Props) {
   const { user, loading } = useAuth();
   // Until the session is known, show neither link, so a signed-in visitor
   // never sees "Sign in" flash by.
-  const account = loading ? null : user ? { href: "/dashboard", label: t.dashboard } : { href: "/login", label: t.signIn };
+  const account: (typeof links)[number] | null = loading ? null : user ? { href: "/dashboard", label: t.dashboard } : { href: "/login", label: t.signIn };
   return (
     <nav aria-label={t.main} className="glass sticky top-2 z-40 rounded-2xl px-3 py-2">
       <div className="flex items-center gap-x-2 gap-y-2 sm:gap-x-6">
-        <Link href={top} className="flex items-center gap-2.5 text-[17px] font-extrabold tracking-tight">
+        <Home href={top} className="flex items-center gap-2.5 text-[17px] font-extrabold tracking-tight">
           <Mark />
           AddrPass
-        </Link>
+        </Home>
         <div className={`hidden flex-1 items-center gap-x-5 text-[14.5px] font-semibold text-ink-2 ${wide.links}`}>
-          {links.map((l) => (
-            <Link key={l.href} href={l.href} hrefLang={l.lang} className="rounded-md py-2 hover:text-deep">
+          {links.map(({ as: Item = Link, ...l }) => (
+            <Item key={l.href} href={l.href} hrefLang={l.lang} className="rounded-md py-2 hover:text-deep">
               {l.label}
-            </Link>
+            </Item>
           ))}
         </div>
         <span className={`flex-1 ${wide.menu}`} />
@@ -77,15 +79,15 @@ export default function MarketingNav({ t, locale }: Props) {
       </div>
       {open && (
         <div id="mk-menu" className={`mt-2 flex flex-col border-t border-white/70 pt-2 text-[15px] font-semibold ${wide.menu}`}>
-          {[...links, ...(account ? [account] : [])].map((l) => (
-            <Link key={l.href} href={l.href} className="rounded-lg px-2 py-3" onClick={() => setOpen(false)}>
+          {[...links, ...(account ? [account] : [])].map(({ as: Item = Link, ...l }) => (
+            <Item key={l.href} href={l.href} className="rounded-lg px-2 py-3" onClick={() => setOpen(false)}>
               {l.label}
-            </Link>
+            </Item>
           ))}
           {locale && (
             <div role="group" aria-label={t.language} className="flex flex-wrap border-t border-white/70 pt-2 sm:hidden">
               {LOCALES.map((l) => (
-                <a key={l} href={home(l)} lang={l} hrefLang={l} aria-current={l === locale ? "true" : undefined} className={`rounded-lg px-2 py-3 ${l === locale ? "text-deep" : "text-ink-2"}`}>
+                <a key={l} href={choose(l)} lang={l} hrefLang={l} aria-current={l === locale ? "true" : undefined} className={`rounded-lg px-2 py-3 ${l === locale ? "text-deep" : "text-ink-2"}`}>
                   {LANGUAGE[l]}
                 </a>
               ))}

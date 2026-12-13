@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { home, LANGUAGE, LOCALES, type Locale } from "@/lib/locales";
+import { choose, LANGUAGE, LOCALES, type Locale } from "@/lib/locales";
 
 /** The languages of the landing page, each a link to its page. */
 export default function LanguageMenu({ locale, label }: { locale: Locale; label: string }) {
@@ -37,7 +37,7 @@ export default function LanguageMenu({ locale, label }: { locale: Locale; label:
       <ul className="absolute right-0 top-full mt-2 min-w-40 rounded-xl border border-line bg-white p-1.5 text-[15px] font-semibold shadow-[0_24px_60px_-16px_rgba(27,20,64,0.35)]">
         {LOCALES.map((l) => (
           <li key={l}>
-            <a href={home(l)} lang={l} hrefLang={l} aria-current={l === locale ? "true" : undefined} className={`flex min-h-11 items-center rounded-lg px-3 hover:bg-wash ${l === locale ? "text-deep" : "text-ink-2"}`}>
+            <a href={choose(l)} lang={l} hrefLang={l} aria-current={l === locale ? "true" : undefined} className={`flex min-h-11 items-center rounded-lg px-3 hover:bg-wash ${l === locale ? "text-deep" : "text-ink-2"}`}>
               {LANGUAGE[l]}
             </a>
           </li>

@@ -36,3 +36,6 @@ Thumbs.db
 
 # Recordings the film sound is mixed from
 apps/web/.film-audio/
+addrpass.code-workspace
+CLAUDE.md
+apps/web/tsconfig.tsbuildinfo

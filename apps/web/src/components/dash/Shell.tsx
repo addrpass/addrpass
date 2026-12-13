@@ -132,7 +132,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     <BusinessContext.Provider value={{ businesses, current, select, reload }}>
       <div className="min-h-screen bg-bg text-[15px] lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
         <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-white px-4 py-2.5 lg:hidden">
-          <Link href="/" className="flex items-center gap-2.5 font-extrabold"><Mark size={24} />AddrPass</Link>
+          <a href="/" className="flex items-center gap-2.5 font-extrabold"><Mark size={24} />AddrPass</a>
           <span className="flex-1" />
           <button type="button" className="btn btn-quiet !min-h-11 !text-sm" aria-expanded={open} aria-controls="dash-menu" onClick={() => setOpen(!open)}>
             {open ? "Close" : "Menu"}
@@ -145,7 +145,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </div>
         )}
         <aside className="sticky top-0 hidden h-screen flex-col gap-6 overflow-y-auto border-r border-line bg-white px-3 py-5 lg:flex">
-          <Link href="/" className="flex items-center gap-2.5 px-3 text-[17px] font-extrabold"><Mark size={26} />AddrPass</Link>
+          <a href="/" className="flex items-center gap-2.5 px-3 text-[17px] font-extrabold"><Mark size={26} />AddrPass</a>
           {nav}
           <span className="flex-1" />
           {foot}

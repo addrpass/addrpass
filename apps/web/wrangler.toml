@@ -1,7 +1,11 @@
 name = "addrpass"
+main = "worker/index.ts"
 compatibility_date = "2026-03-01"
 
 [assets]
 directory = "out"
+binding = "ASSETS"
+# The landing pages, where the worker picks the language. Everything else is served without it.
+run_worker_first = ["/", "/nl/", "/de/", "/fr/", "/es/"]
 
 # Custom domains: addrpass.com, www.addrpass.com

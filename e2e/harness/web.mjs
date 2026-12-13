@@ -11,7 +11,9 @@ import { spawnSync } from "node:child_process";
 import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize, resolve } from "node:path";
+import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
+import worker from "../../apps/web/worker/index.ts";
 
 const webDir = resolve(fileURLToPath(new URL("../../apps/web", import.meta.url)));
 const distDir = "build/e2e";
@@ -35,6 +37,8 @@ if (process.env.E2E_SKIP_BUILD && existsSync(join(root, "index.html"))) {
 // settings ask for it. This server follows the same settings file.
 const wrangler = readFileSync(join(webDir, "wrangler.toml"), "utf8");
 const notFoundPage = /^\s*not_found_handling\s*=\s*"404-page"/m.test(wrangler);
+// The paths that go through the website's worker, which picks the language.
+const workerFirst = JSON.parse(wrangler.match(/^\s*run_worker_first\s*=\s*(\[.*\])/m)[1]);
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -56,17 +60,19 @@ const TYPES = {
 
 const isFile = (p) => existsSync(p) && statSync(p).isFile();
 
-function send(res, status, file) {
-  res.writeHead(status, {
-    "Content-Type": TYPES[extname(file)] || "application/octet-stream",
-    "Content-Length": statSync(file).size,
-    "Cache-Control": "no-store",
+const file = (status, path) =>
+  new Response(Readable.toWeb(createReadStream(path)), {
+    status,
+    headers: {
+      "Content-Type": TYPES[extname(path)] || "application/octet-stream",
+      "Content-Length": String(statSync(path).size),
+      "Cache-Control": "no-store",
+    },
   });
-  createReadStream(file).pipe(res);
-}
 
-createServer((req, res) => {
-  const url = new URL(req.url, `http://localhost:${port}`);
+/** The static files, as the host answers for them. */
+function assets(request) {
+  const url = new URL(request.url);
   let path;
   try {
     path = normalize(decodeURIComponent(url.pathname));
@@ -75,17 +81,26 @@ createServer((req, res) => {
   }
   const target = join(root, path);
   if (!target.startsWith(root)) {
-    res.writeHead(400).end();
-    return;
+    return new Response(null, { status: 400 });
   }
   if (path.endsWith("/")) {
-    if (isFile(join(target, "index.html"))) return send(res, 200, join(target, "index.html"));
+    if (isFile(join(target, "index.html"))) return file(200, join(target, "index.html"));
   } else if (isFile(target)) {
-    return send(res, 200, target);
+    return file(200, target);
   } else if (isFile(join(target, "index.html"))) {
-    res.writeHead(307, { Location: `${url.pathname}/${url.search}` }).end();
-    return;
+    return new Response(null, { status: 307, headers: { Location: `${url.pathname}/${url.search}` } });
   }
-  if (notFoundPage && isFile(join(root, "404.html"))) return send(res, 404, join(root, "404.html"));
-  res.writeHead(404).end();
+  if (notFoundPage && isFile(join(root, "404.html"))) return file(404, join(root, "404.html"));
+  return new Response(null, { status: 404 });
+}
+
+createServer(async (req, res) => {
+  const request = new Request(new URL(req.url, `http://localhost:${port}`), { method: req.method, headers: req.headers });
+  const { pathname } = new URL(request.url);
+  const answer = workerFirst.includes(pathname)
+    ? await worker.fetch(request, { ASSETS: { fetch: async (r) => assets(r) } })
+    : assets(request);
+  res.writeHead(answer.status, Object.fromEntries(answer.headers));
+  if (answer.body && req.method !== "HEAD") Readable.fromWeb(answer.body).on("error", () => res.destroy()).pipe(res);
+  else res.end();
 }).listen(port, "localhost", () => console.log(`web: serving ${distDir} on http://localhost:${port}`));

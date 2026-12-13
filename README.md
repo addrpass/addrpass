@@ -115,6 +115,8 @@ docker/
 
 The landing page exists in English (`/`), Dutch, German, French and Spanish (`/nl/`, `/de/`, `/fr/`, `/es/`). The rest of the site is in English.
 
+A visitor who opens `/` goes to the language they picked from the language menu before (cookie `lang`), else to the one their browser asks for, else English. `apps/web/worker/index.ts` does this on Cloudflare; `next dev` does not run it, `npx wrangler dev` after a build does. `/nl/` and the others always open in their own language.
+
 - Page text: `apps/web/src/lib/landing/<language>.ts`
 - Film text, spoken and on screen: `apps/web/src/components/film/copy/<language>.json`
 - Film timings and sound: built from that text by `apps/web/scripts/film.py`, which explains its steps. A film without a recording plays with captions only.
