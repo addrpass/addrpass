@@ -22,7 +22,7 @@ type PlanConfig struct {
 	Addresses           int  // -1 = unlimited
 	Shares              int  // -1 = unlimited
 	ResolutionsPerMonth int  // -1 = unlimited
-	HardLimit           bool // true = reject when over limit; false = allow and bill overage
+	HardLimit           bool // true = refuse when over the limit; false = serve and count
 	OpenRequests        int  // address requests open at one time; -1 = unlimited
 	RequestAnswers      int  // answers one address request can hold; -1 = unlimited
 }
@@ -76,7 +76,7 @@ func consumeResolutions(ctx context.Context, tx pgx.Tx, userID string, n int) er
 		return err
 	}
 
-	limit := -1 // no hard limit: always count (overage is billed)
+	limit := -1 // no hard limit: always served, always counted
 	if cfg, ok := PlanLimits[plan]; ok && cfg.HardLimit && cfg.ResolutionsPerMonth >= 0 {
 		limit = cfg.ResolutionsPerMonth
 	}
@@ -344,85 +344,5 @@ func (s *BillingService) UpdatePlan(ctx context.Context, userID, plan string) er
 		`UPDATE users SET plan = $1, plan_resolution_limit = $2 WHERE id = $3`,
 		plan, limit, userID,
 	)
-	return err
-}
-
-// SetStripeCustomer links a Stripe customer ID to a user.
-func (s *BillingService) SetStripeCustomer(ctx context.Context, userID, customerID string) error {
-	_, err := s.db.Exec(ctx,
-		`UPDATE users SET stripe_customer_id = $1 WHERE id = $2`,
-		customerID, userID,
-	)
-	return err
-}
-
-// SetStripeSubscription links a Stripe subscription ID to a user.
-func (s *BillingService) SetStripeSubscription(ctx context.Context, userID, subscriptionID string) error {
-	_, err := s.db.Exec(ctx,
-		`UPDATE users SET stripe_subscription_id = $1 WHERE id = $2`,
-		subscriptionID, userID,
-	)
-	return err
-}
-
-// LogBillingEvent records a billing event for audit.
-func (s *BillingService) LogBillingEvent(ctx context.Context, userID, eventID, eventType string, payload interface{}) {
-	_, _ = s.db.Exec(ctx,
-		`INSERT INTO billing_events (user_id, stripe_event_id, event_type, payload)
-		 VALUES ($1, $2, $3, $4)`,
-		nilIfEmpty(userID), eventID, eventType, payload,
-	)
-}
-
-// GetUnreportedUsage returns all usage records that haven't been reported to Stripe yet.
-func (s *BillingService) GetUnreportedUsage(ctx context.Context) ([]UnreportedUsage, error) {
-	rows, err := s.db.Query(ctx,
-		`SELECT ur.id, ur.user_id, ur.month, ur.resolutions, u.plan, u.stripe_subscription_id
-		 FROM usage_records ur
-		 JOIN users u ON ur.user_id = u.id
-		 WHERE ur.reported_to_stripe = FALSE
-		   AND u.plan IN ('pro', 'business')
-		   AND u.stripe_subscription_id IS NOT NULL
-		   AND ur.month < $1`,
-		CurrentMonth(),
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var records []UnreportedUsage
-	for rows.Next() {
-		var r UnreportedUsage
-		if err := rows.Scan(&r.RecordID, &r.UserID, &r.Month, &r.Resolutions, &r.Plan, &r.SubscriptionID); err != nil {
-			return nil, err
-		}
-
-		config := PlanLimits[r.Plan]
-		overage := r.Resolutions - config.ResolutionsPerMonth
-		if overage > 0 {
-			r.Overage = overage
-		}
-		records = append(records, r)
-	}
-	if records == nil {
-		records = []UnreportedUsage{}
-	}
-	return records, nil
-}
-
-type UnreportedUsage struct {
-	RecordID       string `json:"record_id"`
-	UserID         string `json:"user_id"`
-	Month          string `json:"month"`
-	Resolutions    int    `json:"resolutions"`
-	Plan           string `json:"plan"`
-	SubscriptionID string `json:"subscription_id"`
-	Overage        int    `json:"overage"`
-}
-
-// MarkReported marks a usage record as reported to Stripe.
-func (s *BillingService) MarkReported(ctx context.Context, recordID string) error {
-	_, err := s.db.Exec(ctx, `UPDATE usage_records SET reported_to_stripe = TRUE WHERE id = $1`, recordID)
 	return err
 }

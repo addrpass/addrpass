@@ -199,7 +199,10 @@ test("the pricing page states the limits of each plan", async ({ world }) => {
   await expect(row("Active passes")).toHaveText(["10", "Unlimited", "Unlimited"]);
   await expect(row("Resolutions a month")).toHaveText(["250", "1,000", "10,000"]);
   await expect(row("Address requests")).toHaveText(["3 open, 100 answers each", "Unlimited", "Unlimited"]);
-  await expect(row("At the limit")).toHaveText(["Requests are refused", "Billed as overage", "Billed as overage"]);
+  await expect(row("At the limit")).toHaveText(["Reads are refused", "Still served, no extra charge", "Still served, no extra charge"]);
+  // The same prices the payment provider charges (apps/api/internal/service/subscription.go).
+  await expect(row("Price a month")).toHaveText(["$0", "$9", "$49"]);
+  await expect(row("Price a year")).toHaveText(["$0", "$90, two months free", "$490, two months free"]);
 });
 
 test("a signed-in visitor is recognised on the public pages", async ({ world }) => {

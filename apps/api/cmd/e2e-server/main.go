@@ -11,6 +11,8 @@
 //     fresh counters, by POST /__e2e/limits for the tests that are about them;
 //   - GET /__e2e/stored reports where a piece of text can be read in the
 //     database, so a test can check what a stolen copy would reveal;
+//   - payments go to a stand-in Stripe under /__e2e/stripe/ (internal/stripetest):
+//     nothing is charged and Stripe is never called;
 //   - POST /__e2e/plan puts an account on a plan, which outside a test only
 //     a payment does.
 //
@@ -21,6 +23,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,6 +31,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/signal"
@@ -46,6 +50,8 @@ import (
 	"github.com/addrpass/addrpass/apps/api/internal/mailer"
 	"github.com/addrpass/addrpass/apps/api/internal/router"
 	"github.com/addrpass/addrpass/apps/api/internal/service"
+	"github.com/addrpass/addrpass/apps/api/internal/stripeapi"
+	"github.com/addrpass/addrpass/apps/api/internal/stripetest"
 )
 
 const databaseSuffix = "_e2e"
@@ -75,6 +81,22 @@ func main() {
 	}
 
 	s := &server{cfg: cfg, pool: pool, mail: &outbox{}}
+
+	// Payments go to a stand-in Stripe inside this process. Its payment and
+	// portal pages are what a browser is sent to; its events are signed and
+	// handed to the API's webhook route like Stripe's.
+	stripe := stripetest.New()
+	stripe.PublicURL = "http://localhost:" + cfg.Port + "/__e2e/stripe"
+	stripe.Deliver = func(payload []byte, signature string) {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/stripe/webhook", bytes.NewReader(payload))
+		req.Header.Set(stripeapi.SignatureHeader, signature)
+		rec := httptest.NewRecorder()
+		(*s.api.Load()).ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			log.Printf("stand-in Stripe: webhook answered %d: %s", rec.Code, rec.Body.String())
+		}
+	}
+	cfg.Stripe = config.StripeConfig{SecretKey: stripetest.Key, WebhookSecret: stripetest.WebhookSecret, APIBase: stripe.PublicURL, AutomaticTax: true}
 	s.setLimits(false)
 
 	mux := http.NewServeMux()
@@ -82,6 +104,7 @@ func main() {
 	mux.HandleFunc("POST /__e2e/limits", s.limits)
 	mux.HandleFunc("GET /__e2e/stored", s.stored)
 	mux.HandleFunc("POST /__e2e/plan", s.plan)
+	mux.Handle("/__e2e/stripe/", http.StripPrefix("/__e2e/stripe", stripe))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		(*s.api.Load()).ServeHTTP(w, r)
 	})

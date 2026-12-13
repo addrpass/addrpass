@@ -1090,6 +1090,101 @@ paths:
               schema:
                 $ref: "#/components/schemas/Usage"
 
+  /api/v1/billing/checkout:
+    post:
+      summary: Start the purchase of a paid plan
+      operationId: startCheckout
+      tags: [Billing]
+      security: [{ bearer: [] }]
+      description: |
+        Answers with the address of Stripe's payment page. After paying, the buyer returns to
+        `/dashboard/account/?billing=success` on the website. An account that already has a
+        subscription changes it in the billing portal instead.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan]
+              properties:
+                plan:
+                  type: string
+                  enum: [pro, business]
+                interval:
+                  type: string
+                  enum: [month, year]
+                  default: month
+                  description: A year costs ten months.
+      responses:
+        "200":
+          description: Payment page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RedirectURL"
+        "400":
+          description: Unknown plan or interval
+        "409":
+          description: The account already has a subscription
+        "502":
+          description: Stripe did not answer
+        "503":
+          description: This server has no Stripe key; nothing can be bought
+
+  /api/v1/billing/portal:
+    post:
+      summary: Open the billing portal
+      operationId: openBillingPortal
+      tags: [Billing]
+      security: [{ bearer: [] }]
+      description: Answers with the address of the Stripe page where a subscriber changes plan or card, reads invoices, or cancels. Cancelling keeps the plan until the end of the paid period.
+      responses:
+        "200":
+          description: Portal page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RedirectURL"
+        "409":
+          description: The account never started a purchase
+        "503":
+          description: This server has no Stripe key
+
+  /api/v1/billing/refresh:
+    post:
+      summary: Read the subscription from Stripe now
+      operationId: refreshBilling
+      tags: [Billing]
+      security: [{ bearer: [] }]
+      description: Sets the account from its subscription at Stripe and answers like `/billing/usage`. The page a buyer returns to calls it, so the plan is there even when the webhook is late.
+      responses:
+        "200":
+          description: Usage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Usage"
+
+  /api/v1/stripe/webhook:
+    post:
+      summary: Stripe's events
+      operationId: stripeWebhook
+      tags: [Billing]
+      description: |
+        Called by Stripe only. The body must carry a valid `Stripe-Signature` for the endpoint's
+        signing secret, not older than five minutes, and its mode (live or test) must match the
+        server's key. An event is a signal: the subscription is read again from Stripe and the
+        account set from that, so late, repeated and out-of-order events end in the same state.
+        Subscriptions to other products of the same Stripe account are ignored.
+      responses:
+        "200":
+          description: Handled, already handled, or not needed
+        "400":
+          description: Signature does not match
+        "500":
+          description: Not processed; Stripe sends the event again
+
   /api/v1/webhooks:
     get:
       summary: List webhooks
@@ -1760,6 +1855,33 @@ components:
         open:
           type: boolean
 
+    RedirectURL:
+      type: object
+      properties:
+        url:
+          type: string
+          description: Send the browser here.
+
+    Subscription:
+      type: object
+      description: The account's subscription as Stripe last reported it.
+      properties:
+        status:
+          type: string
+          description: Stripe's status (active, past_due, canceled, ...). Absent when there never was one. `past_due` keeps the plan while Stripe retries the card.
+        interval:
+          type: string
+          enum: [month, year]
+        current_period_end:
+          type: string
+          format: date-time
+          nullable: true
+        cancel_at_period_end:
+          type: boolean
+        has_customer:
+          type: boolean
+          description: True once the account has started a purchase; it can open the billing portal.
+
     Scope:
       type: string
       enum: [full, delivery, zone, verify]
@@ -2048,6 +2170,11 @@ components:
         request_answers_limit:
           type: integer
           description: Answers one address request can hold; -1 is unlimited
+        billing_available:
+          type: boolean
+          description: False where the server has no Stripe key.
+        subscription:
+          $ref: "#/components/schemas/Subscription"
         history:
           type: array
           items:

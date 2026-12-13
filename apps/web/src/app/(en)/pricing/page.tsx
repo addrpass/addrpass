@@ -5,15 +5,17 @@ import { LANDING } from "@/lib/landing";
 
 export const metadata: Metadata = {
   title: "Pricing",
-  description: "Free for individuals. Paid plans are priced by resolution.",
+  description: "Free for individuals. Pro is $9 a month, Business $49. Pay yearly and two months are free.",
 };
 
 const ROWS = [
+  ["Price a month", "$0", "$9", "$49"],
+  ["Price a year", "$0", "$90, two months free", "$490, two months free"],
   ["Addresses", "3", "Unlimited", "Unlimited"],
   ["Active passes", "10", "Unlimited", "Unlimited"],
   ["Resolutions a month", "250", "1,000", "10,000"],
   ["Address requests", "3 open, 100 answers each", "Unlimited", "Unlimited"],
-  ["At the limit", "Requests are refused", "Billed as overage", "Billed as overage"],
+  ["At the limit", "Reads are refused", "Still served, no extra charge", "Still served, no extra charge"],
   ["Scopes, expiry, PIN, access log", "Included", "Included", "Included"],
   ["Webhooks and API keys", "Not included", "Included", "Included"],
   ["Checkout consent, carriers, labels, scans", "Not included", "Not included", "Included"],

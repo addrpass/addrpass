@@ -61,6 +61,11 @@ func setupTestEnv(t *testing.T) *testEnv {
 }
 
 func setupTestEnvWith(t *testing.T, opts router.Options) *testEnv {
+	return setupTestEnvCfg(t, opts, nil)
+}
+
+// setupTestEnvCfg lets a test change the configuration before the API is built.
+func setupTestEnvCfg(t *testing.T, opts router.Options, adjust func(*config.Config)) *testEnv {
 	t.Helper()
 
 	ctx := context.Background()
@@ -75,7 +80,7 @@ func setupTestEnvWith(t *testing.T, opts router.Options) *testEnv {
 	// Clean tables before each test
 	for _, table := range []string{
 		"authorization_codes", "oauth_apps", "labels", "delegations", "webhook_deliveries", "webhooks",
-		"access_logs", "shares", "address_requests", "api_keys", "businesses", "addresses", "usage_records", "billing_events", "email_codes", "users",
+		"access_logs", "shares", "address_requests", "api_keys", "businesses", "addresses", "usage_records", "billing_events", "stripe_events", "email_codes", "users",
 	} {
 		if _, err := pool.Exec(ctx, "DELETE FROM "+table); err != nil {
 			t.Fatalf("clean %s: %v", table, err)
@@ -87,6 +92,10 @@ func setupTestEnvWith(t *testing.T, opts router.Options) *testEnv {
 		BaseURL:     testBaseURL,
 		AddressKEK:  []byte("0123456789abcdef0123456789abcdef"),
 		CORSOrigins: []string{testWebOrigin},
+		WebURL:      testWebOrigin,
+	}
+	if adjust != nil {
+		adjust(cfg)
 	}
 	opts.DisableRateLimit = true
 	opts.DisableRequestLog = true

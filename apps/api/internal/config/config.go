@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/addrpass/addrpass/apps/api/internal/mailer"
+	"github.com/addrpass/addrpass/apps/api/internal/stripeapi"
 	"github.com/addrpass/addrpass/apps/api/internal/vault"
 )
 
@@ -40,6 +41,24 @@ type Config struct {
 	// Mailer sends verification and reset codes. Nil in development without
 	// email settings: codes are then written to the server log.
 	Mailer mailer.Mailer
+	// WebURL is the website: where a buyer returns to after paying.
+	WebURL string
+	// Stripe sells the paid plans. Without a key nothing can be bought.
+	Stripe StripeConfig
+}
+
+// StripeConfig is the link to Stripe.
+type StripeConfig struct {
+	SecretKey string
+	// WebhookSecret signs the events Stripe sends to /api/v1/stripe/webhook.
+	WebhookSecret string
+	// PortalConfiguration is the customer-portal setup made by cmd/stripe-setup.
+	// The Stripe account is shared: its default portal offers other products.
+	PortalConfiguration string
+	// AutomaticTax lets Stripe Tax work out VAT at checkout.
+	AutomaticTax bool
+	// APIBase replaces Stripe's address in tests.
+	APIBase string
 }
 
 func (c *Config) IsDevelopment() bool { return c.AppEnv == EnvDevelopment }
@@ -81,6 +100,33 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("ADDRESS_KEK: %w", err)
 	}
 	cfg.AddressKEK = key
+
+	cfg.WebURL = strings.TrimRight(getEnv("WEB_URL", defaultWebOrigin), "/")
+	if dev && os.Getenv("WEB_URL") == "" {
+		cfg.WebURL = devWebOrigin
+	}
+
+	cfg.Stripe = StripeConfig{
+		SecretKey:           strings.TrimSpace(os.Getenv("STRIPE_SECRET_KEY")),
+		WebhookSecret:       strings.TrimSpace(os.Getenv("STRIPE_WEBHOOK_SECRET")),
+		PortalConfiguration: strings.TrimSpace(os.Getenv("STRIPE_PORTAL_CONFIGURATION")),
+		AutomaticTax:        getEnv("STRIPE_AUTOMATIC_TAX", "true") != "false",
+	}
+	if key := cfg.Stripe.SecretKey; key != "" {
+		switch {
+		case cfg.Stripe.WebhookSecret == "":
+			return nil, errors.New("STRIPE_WEBHOOK_SECRET is required with STRIPE_SECRET_KEY: without it a payment never reaches the account")
+		case !stripeapi.IsLiveKey(key) && !stripeapi.IsTestKey(key):
+			return nil, errors.New("STRIPE_SECRET_KEY is not a Stripe secret or restricted key")
+		case !dev && stripeapi.IsTestKey(key) && os.Getenv("STRIPE_ALLOW_TEST_MODE") != "true":
+			// With a test key anyone gets a paid plan with Stripe's test card.
+			return nil, errors.New("STRIPE_SECRET_KEY is a test key; a production server needs a live key (set STRIPE_ALLOW_TEST_MODE=true for a staging server)")
+		case !dev && cfg.Stripe.PortalConfiguration == "":
+			return nil, errors.New("STRIPE_PORTAL_CONFIGURATION is required with STRIPE_SECRET_KEY: the Stripe account's default portal belongs to other products (cmd/stripe-setup prints the id)")
+		}
+	} else if !dev {
+		log.Println("STRIPE_SECRET_KEY not set: paid plans cannot be bought on this server.")
+	}
 
 	cfg.CORSOrigins = parseOrigins(os.Getenv("CORS_ORIGINS"))
 	if len(cfg.CORSOrigins) == 0 {

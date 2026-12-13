@@ -70,6 +70,7 @@ other than Chromium, and load.
 | `08-sdk` | The rest of the SDK's surface: loading, personal use, PIN, errors, token reuse. |
 | `09-public-pages` | Every public page loads without errors, has one main heading and fits a phone. Navigation, pricing numbers. |
 | `10-known-gaps` | See below. |
+| `12-paid-plans` | A free account buys Pro or Business, monthly or yearly, and the limits lift. Cancelling keeps the plan until the paid period ends. A visitor who picks a plan on the pricing page creates an account and lands on the purchase. Deleting an account ends its subscription. Payments go to a stand-in Stripe inside the test API; Stripe is never called. |
 | `11-address-requests` | A person collects addresses with one link. A guest without an account signs up and answers. Only the collector reads the answer; a move shows as changed; export, withdrawal, closing, deleting, and whose plan the limits belong to. |
 
 ## Known gaps

@@ -159,6 +159,9 @@ func (h *AuthHandler) DeleteMe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "password is incorrect")
 	case errors.Is(err, service.ErrUserNotFound):
 		writeError(w, http.StatusNotFound, "user not found")
+	case errors.Is(err, service.ErrDeleteBlocked):
+		log.Printf("delete account: %v", err)
+		writeError(w, http.StatusBadGateway, "your subscription could not be cancelled, so the account was kept; try again in a moment")
 	default:
 		log.Printf("delete account: %v", err)
 		writeError(w, http.StatusInternalServerError, "failed to delete account")

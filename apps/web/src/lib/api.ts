@@ -291,10 +291,41 @@ export type Usage = {
   requests_limit: number;
   request_answers_limit: number;
   history: { month: string; resolutions: number }[] | null;
+  /** False where the server has no payment provider: nothing can be bought. */
+  billing_available?: boolean;
+  subscription?: Subscription;
 };
+
+/** The account's subscription, as the payment provider last reported it. */
+export type Subscription = {
+  /** active, trialing, past_due, unpaid, incomplete, canceled; absent when there never was one. */
+  status?: string;
+  interval?: "month" | "year";
+  current_period_end?: string | null;
+  cancel_at_period_end: boolean;
+  /** True once the account has started a purchase: it can open the billing page. */
+  has_customer: boolean;
+};
+
+export type PaidPlan = "pro" | "business";
 
 export function getUsage(token: string) {
   return apiFetch<Usage>("/api/v1/billing/usage", { token });
+}
+
+/** Usage, after the server has asked the payment provider for the subscription as it is now. */
+export function refreshBilling(token: string) {
+  return apiFetch<Usage>("/api/v1/billing/refresh", { method: "POST", token });
+}
+
+/** The address of the payment page for a plan. */
+export function startCheckout(token: string, plan: PaidPlan, interval: "month" | "year") {
+  return apiFetch<{ url: string }>("/api/v1/billing/checkout", { method: "POST", token, body: { plan, interval } });
+}
+
+/** The address of the page where a subscriber changes plan or card, reads invoices, or cancels. */
+export function openBillingPortal(token: string) {
+  return apiFetch<{ url: string }>("/api/v1/billing/portal", { method: "POST", token });
 }
 
 // Delegations: a business holding access to a pass

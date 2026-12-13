@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -25,12 +26,18 @@ var (
 	// ErrWrongPassword is returned when a signed-in user fails to confirm a
 	// sensitive change with their current password.
 	ErrWrongPassword = errors.New("password is incorrect")
+	// ErrDeleteBlocked is returned when an account cannot be removed yet,
+	// because its subscription could not be ended.
+	ErrDeleteBlocked = errors.New("account cannot be deleted yet")
 )
 
 type AuthService struct {
 	db        *pgxpool.Pool
 	jwtSecret string
 	mail      mailer.Mailer
+	// BeforeDelete runs after the password check and before an account is
+	// removed. An error keeps the account.
+	BeforeDelete func(ctx context.Context, userID string) error
 }
 
 func NewAuthService(db *pgxpool.Pool, jwtSecret string, mail mailer.Mailer) *AuthService {
@@ -180,6 +187,12 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID, current, next 
 func (s *AuthService) DeleteAccount(ctx context.Context, userID, password string) error {
 	if err := s.checkPassword(ctx, userID, password); err != nil {
 		return err
+	}
+
+	if s.BeforeDelete != nil {
+		if err := s.BeforeDelete(ctx, userID); err != nil {
+			return fmt.Errorf("%w: %v", ErrDeleteBlocked, err)
+		}
 	}
 
 	tx, err := s.db.Begin(ctx)

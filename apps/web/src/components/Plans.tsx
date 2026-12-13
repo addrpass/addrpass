@@ -19,7 +19,7 @@ export default function Plans({ t }: { t: Landing["pricing"] }) {
               <li key={x}>{x}</li>
             ))}
           </ul>
-          <Link href="/register" className={PLANS[i].featured ? "btn" : "btn btn-quiet"}>
+          <Link href={PLANS[i].href} className={PLANS[i].featured ? "btn" : "btn btn-quiet"}>
             {p.cta}
           </Link>
         </div>

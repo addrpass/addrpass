@@ -54,8 +54,12 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (loading) return;
-    if (!user) router.replace("/login");
-    else if (!user.email_verified) router.replace("/verify");
+    // The way back is kept: a visitor who chose a plan on the pricing page
+    // lands on it again after signing in.
+    const here = window.location.pathname + window.location.search;
+    const back = here.replace(/\/$/, "") === "/dashboard" ? "" : `?return=${encodeURIComponent(here)}`;
+    if (!user) router.replace(`/login${back}`);
+    else if (!user.email_verified) router.replace(`/verify${back}`);
   }, [loading, user, router]);
 
   const reload = useCallback(async () => {

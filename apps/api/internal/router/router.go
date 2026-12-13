@@ -20,6 +20,7 @@ import (
 	"github.com/addrpass/addrpass/apps/api/internal/mailer"
 	"github.com/addrpass/addrpass/apps/api/internal/middleware"
 	"github.com/addrpass/addrpass/apps/api/internal/service"
+	"github.com/addrpass/addrpass/apps/api/internal/stripeapi"
 )
 
 // Options tune the router for non-production callers.
@@ -33,6 +34,14 @@ type Options struct {
 	Webhooks *service.WebhookOptions
 	// Mailer overrides the configured email sender (tests only).
 	Mailer mailer.Mailer
+}
+
+// stripeClient is nil when the server has no key: billing is then off.
+func stripeClient(cfg *config.Config) *stripeapi.Client {
+	if cfg.Stripe.SecretKey == "" {
+		return nil
+	}
+	return stripeapi.New(cfg.Stripe.SecretKey, cfg.Stripe.APIBase)
 }
 
 // App is the assembled API.
@@ -70,6 +79,14 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 	oauthSvc := service.NewOAuthService(pool, cfg.JWTSecret)
 	billingSvc := service.NewBillingService(pool)
 	requestSvc := service.NewRequestService(pool, vault)
+	subscriptionSvc := service.NewSubscriptionService(pool, stripeClient(cfg), service.SubscriptionOptions{
+		WebhookSecret:       cfg.Stripe.WebhookSecret,
+		PortalConfiguration: cfg.Stripe.PortalConfiguration,
+		AutomaticTax:        cfg.Stripe.AutomaticTax,
+		WebURL:              cfg.WebURL,
+	})
+	// An account with a subscription is only removed once Stripe has stopped charging for it.
+	authSvc.BeforeDelete = subscriptionSvc.CancelFor
 
 	// Handlers
 	authH := handler.NewAuthHandler(authSvc)
@@ -80,7 +97,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 	delegationH := handler.NewDelegationHandler(delegationSvc)
 	labelH := handler.NewLabelHandler(labelSvc, webhookSvc, cfg.BaseURL)
 	oauthH := handler.NewOAuthHandler(oauthSvc, addressSvc)
-	billingH := handler.NewBillingHandler(billingSvc)
+	billingH := handler.NewBillingHandler(billingSvc, subscriptionSvc)
 	requestH := handler.NewRequestHandler(requestSvc, webhookSvc)
 
 	// Rate limiters
@@ -113,6 +130,10 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 
 	// Public plan info
 	r.Get("/api/v1/plans", billingH.GetPlanLimits)
+
+	// Stripe's events. Not rate limited: Stripe sends bursts, and each event
+	// is checked against the endpoint's signing secret before anything else.
+	r.Post("/api/v1/stripe/webhook", billingH.StripeWebhook)
 
 	// Public routes (rate limited)
 	r.Group(func(r chi.Router) {
@@ -240,6 +261,9 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 
 		// Billing & Usage
 		r.Get("/api/v1/billing/usage", billingH.GetUsage)
+		r.Post("/api/v1/billing/checkout", billingH.Checkout)
+		r.Post("/api/v1/billing/portal", billingH.Portal)
+		r.Post("/api/v1/billing/refresh", billingH.Refresh)
 
 		// OAuth apps
 		r.Post("/api/v1/businesses/{businessId}/oauth-apps", oauthH.CreateApp)

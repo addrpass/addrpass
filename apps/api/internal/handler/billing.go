@@ -1,18 +1,97 @@
 package handler
 
 import (
+	"errors"
+	"io"
+	"log"
 	"net/http"
 
 	"github.com/addrpass/addrpass/apps/api/internal/middleware"
 	"github.com/addrpass/addrpass/apps/api/internal/service"
+	"github.com/addrpass/addrpass/apps/api/internal/stripeapi"
 )
 
 type BillingHandler struct {
 	billing *service.BillingService
+	subs    *service.SubscriptionService
 }
 
-func NewBillingHandler(billing *service.BillingService) *BillingHandler {
-	return &BillingHandler{billing: billing}
+func NewBillingHandler(billing *service.BillingService, subs *service.SubscriptionService) *BillingHandler {
+	return &BillingHandler{billing: billing, subs: subs}
+}
+
+// Checkout starts the purchase of a paid plan and answers with the address
+// of Stripe's payment page.
+func (h *BillingHandler) Checkout(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Plan     string `json:"plan"`
+		Interval string `json:"interval"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Interval == "" {
+		req.Interval = "month"
+	}
+	url, err := h.subs.Checkout(r.Context(), middleware.GetUserID(r.Context()), req.Plan, req.Interval)
+	h.answerURL(w, url, err, "checkout")
+}
+
+// Portal answers with the address of the page where a subscriber changes
+// plan or card, reads invoices, or cancels.
+func (h *BillingHandler) Portal(w http.ResponseWriter, r *http.Request) {
+	url, err := h.subs.Portal(r.Context(), middleware.GetUserID(r.Context()))
+	h.answerURL(w, url, err, "portal")
+}
+
+func (h *BillingHandler) answerURL(w http.ResponseWriter, url string, err error, what string) {
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]string{"url": url})
+	case errors.Is(err, service.ErrBillingOff):
+		writeError(w, http.StatusServiceUnavailable, "paid plans cannot be bought here yet")
+	case errors.Is(err, service.ErrUnknownPlan):
+		writeError(w, http.StatusBadRequest, "plan must be pro or business, interval month or year")
+	case errors.Is(err, service.ErrAlreadySubscribed):
+		writeError(w, http.StatusConflict, "you already have a subscription; change it under Manage billing")
+	case errors.Is(err, service.ErrNoCustomer):
+		writeError(w, http.StatusConflict, "there is no subscription to manage yet")
+	default:
+		log.Printf("billing %s: %v", what, err)
+		writeError(w, http.StatusBadGateway, "the payment service did not answer; try again in a moment")
+	}
+}
+
+// Refresh sets the account from its subscription at Stripe and answers with
+// the usage, so the page a buyer returns to shows the plan they paid for.
+func (h *BillingHandler) Refresh(w http.ResponseWriter, r *http.Request) {
+	if err := h.subs.Refresh(r.Context(), middleware.GetUserID(r.Context())); err != nil {
+		log.Printf("billing refresh: %v", err)
+	}
+	h.GetUsage(w, r)
+}
+
+// StripeWebhook receives Stripe's signed events. Anything but 2xx makes
+// Stripe send the event again, for up to three days.
+func (h *BillingHandler) StripeWebhook(w http.ResponseWriter, r *http.Request) {
+	payload, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "unreadable body")
+		return
+	}
+	err = h.subs.HandleWebhook(r.Context(), payload, r.Header.Get(stripeapi.SignatureHeader))
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]bool{"received": true})
+	case errors.Is(err, service.ErrBillingOff):
+		writeError(w, http.StatusServiceUnavailable, "billing is not configured")
+	case errors.Is(err, stripeapi.ErrBadSignature):
+		writeError(w, http.StatusBadRequest, "signature does not match")
+	default:
+		log.Printf("stripe webhook: %v", err)
+		writeError(w, http.StatusInternalServerError, "not processed")
+	}
 }
 
 // GetUsage returns the current user's usage and plan info.
@@ -24,6 +103,12 @@ func (h *BillingHandler) GetUsage(w http.ResponseWriter, r *http.Request) {
 	history, _ := h.billing.GetUsageHistory(r.Context(), userID, 6)
 
 	allowance, err := h.billing.GetAllowance(r.Context(), userID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load usage")
+		return
+	}
+
+	sub, err := h.subs.State(r.Context(), userID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load usage")
 		return
@@ -49,6 +134,8 @@ func (h *BillingHandler) GetUsage(w http.ResponseWriter, r *http.Request) {
 		"request_answers_limit": allowance.RequestAnswersLimit,
 		"history":               history,
 		"month":                 service.CurrentMonth(),
+		"billing_available":     h.subs.Enabled(),
+		"subscription":          sub,
 	})
 }
 
@@ -67,20 +154,20 @@ func (h *BillingHandler) GetPlanLimits(w http.ResponseWriter, r *http.Request) {
 		},
 		"pro": map[string]interface{}{
 			"price":        9,
+			"price_yearly": 90,
 			"addresses":    -1,
 			"shares":       -1,
 			"resolutions":  1000,
 			"hard_limit":   false,
-			"overage_rate": 0.005,
 			"features":     []string{"Everything in Free", "Webhooks", "API access", "Priority support"},
 		},
 		"business": map[string]interface{}{
 			"price":        49,
+			"price_yearly": 490,
 			"addresses":    -1,
 			"shares":       -1,
 			"resolutions":  10000,
 			"hard_limit":   false,
-			"overage_rate": 0.005,
 			"features":     []string{"Everything in Pro", "API keys", "OAuth2", "Delegations", "Shipping labels", "Team management"},
 		},
 		"enterprise": map[string]interface{}{

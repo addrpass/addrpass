@@ -150,9 +150,9 @@ const nl: Landing = {
     title: "Gratis voor particulieren. Vanaf $\u00a09 per maand.",
     mostUsed: "Meest gekozen",
     plans: [
-      { name: "Free", price: "$\u00a00", per: "voor altijd", cta: "Start gratis", points: ["3 adressen", "10 actieve passen", "250 uitlezingen per maand", "QR-codes, pincode, logboek"] },
+      { name: "Free", price: "$\u00a00", per: "voor altijd", cta: "Start gratis", points: ["3 adressen", "10 actieve passen", "250 uitlezingen per maand", "3 adresverzoeken, elk 100 antwoorden", "QR-codes, pincode, logboek"] },
       { name: "Pro", price: "$\u00a09", per: "per maand", cta: "Kies Pro", points: ["Onbeperkt adressen en passen", "1.000 uitlezingen per maand", "Webhook bij inzage", "API-sleutels"] },
-      { name: "Business", price: "$\u00a029", per: "per maand", cta: "Kies Business", points: ["10.000 uitlezingen per maand", "OAuth-apps voor het afrekenen", "Doorgeven aan vervoerders", "Etiketten en bezorgscans"] },
+      { name: "Business", price: "$\u00a049", per: "per maand", cta: "Kies Business", points: ["10.000 uitlezingen per maand", "OAuth-apps voor het afrekenen", "Doorgeven aan vervoerders", "Etiketten en bezorgscans"] },
     ],
   },
   closing: { title: "Eén adres. Ieder een eigen pas.", free: "Gratis. Geen creditcard nodig." },

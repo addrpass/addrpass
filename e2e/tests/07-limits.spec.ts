@@ -79,7 +79,7 @@ test("a paid plan is not stopped at the free limits", async ({ world }) => {
   const page = await world.browserOf(mara);
   await page.goto("/dashboard/account/");
   await expect(usage(page)).toContainText("You are on the pro plan.");
-  await expect(usage(page)).toContainText("Reads above the included amount are billed as overage.");
+  await expect(usage(page)).toContainText("Reads above the included amount are still served, at no extra charge.");
   await expect(usage(page).getByRole("img", { name: "251 of 1000 used" })).toBeVisible();
   await expect(usage(page)).toContainText("no limit");
 });

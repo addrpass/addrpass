@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Dialog, Loading, Meter, PageHead, fmtDay, msg, useLoad } from "@/components/dash/ui";
 import * as api from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -76,10 +76,97 @@ function Password() {
   );
 }
 
+const PAID: { plan: api.PaidPlan; name: string; month: number; year: number; what: string }[] = [
+  { plan: "pro", name: "Pro", month: 9, year: 90, what: "Unlimited addresses and passes, 1,000 reads a month, webhooks and API keys." },
+  { plan: "business", name: "Business", month: 49, year: 490, what: "10,000 reads a month, checkout consent, carriers, labels and scans." },
+];
+
+/** What the payment provider says about the subscription, in one sentence. */
+function subscriptionLine(sub: api.Subscription | undefined): string {
+  if (!sub?.status || sub.status === "canceled" || sub.status === "incomplete_expired") return "";
+  const until = sub.current_period_end ? fmtDay(sub.current_period_end) : "";
+  const billed = sub.interval === "year" ? "Billed yearly." : sub.interval === "month" ? "Billed monthly." : "";
+  if (sub.status === "past_due" || sub.status === "unpaid") return "The last payment failed. Update your card under Manage billing to keep the plan.";
+  if (sub.status === "incomplete") return "The first payment has not gone through yet. Finish it under Manage billing.";
+  if (sub.cancel_at_period_end) return until ? `Cancelled. The plan stays until ${until}, then the account returns to Free.` : "Cancelled. The plan stays until the end of the paid period.";
+  return [billed, until && `Renews on ${until}.`].filter(Boolean).join(" ");
+}
+
+function Buy({ wanted, onError }: { wanted: string | null; onError: (m: string) => void }) {
+  const { token } = useAuth();
+  const [period, setPeriod] = useState<"month" | "year">("month");
+  const [busy, setBusy] = useState<string | null>(null);
+  const buy = async (plan: api.PaidPlan) => {
+    if (!token) return;
+    setBusy(plan);
+    try {
+      const { url } = await api.startCheckout(token, plan, period);
+      window.location.assign(url);
+    } catch (err) {
+      onError(msg(err, "The payment page could not be opened."));
+      setBusy(null);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-3 border-t border-line pt-4">
+      <h3 className="font-extrabold">Change plan</h3>
+      <fieldset className="flex flex-wrap gap-x-5 gap-y-2">
+        <legend className="sr-only">How to pay</legend>
+        <label className="flex min-h-11 items-center gap-2"><input type="radio" name="interval" checked={period === "month"} onChange={() => setPeriod("month")} /> Monthly</label>
+        <label className="flex min-h-11 items-center gap-2"><input type="radio" name="interval" checked={period === "year"} onChange={() => setPeriod("year")} /> Yearly, two months free</label>
+      </fieldset>
+      <ul className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(240px,1fr))]">
+        {PAID.map((p) => (
+          <li key={p.plan} className={`tile flex flex-col gap-2 p-4 ${wanted === p.plan ? "!border-2 !border-ink" : ""}`}>
+            <p className="font-extrabold">{p.name} <span className="font-mono text-[15px] font-bold text-fg-2">${period === "year" ? p.year : p.month} a {period}</span></p>
+            <p className="flex-1 text-sm text-fg-2">{p.what}</p>
+            <button type="button" className={wanted === p.plan ? "btn" : "btn btn-quiet"} disabled={busy !== null} onClick={() => buy(p.plan)}>
+              {busy === p.plan ? "Opening the payment page…" : `Get ${p.name}`}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="text-sm text-fg-3">Payment is handled by Stripe. Cancel at any time; the plan then stays until the end of the paid period.</p>
+    </div>
+  );
+}
+
 function Plan() {
-  const { data, error } = useLoad((t) => api.getUsage(t));
+  const { token } = useAuth();
+  // Read once: ?billing=success is where the payment page sends a buyer back,
+  // ?buy=pro is where the pricing page sends a visitor who chose a plan.
+  const [query] = useState(() => (typeof window === "undefined" ? new URLSearchParams() : new URLSearchParams(window.location.search)));
+  const returned = query.get("billing") === "success";
+  const wanted = query.get("buy");
+  const { data, error, reload, setError } = useLoad((t) => (returned ? api.refreshBilling(t) : api.getUsage(t)), [returned]);
+  const [waited, setWaited] = useState(0);
+  const [opening, setOpening] = useState(false);
   const history = data?.history ?? [];
   const peak = Math.max(1, ...history.map((h) => h.resolutions));
+  const paid = !!data && data.plan !== "free";
+
+  // The payment can reach the server a moment after the buyer does.
+  useEffect(() => {
+    if (!returned || !data || paid || waited >= 6) return;
+    const timer = window.setTimeout(() => { setWaited((n) => n + 1); reload(); }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [returned, data, paid, waited, reload]);
+
+  const manage = async () => {
+    if (!token) return;
+    setOpening(true);
+    try {
+      const { url } = await api.openBillingPortal(token);
+      window.location.assign(url);
+    } catch (err) {
+      setError(msg(err, "The billing page could not be opened."));
+      setOpening(false);
+    }
+  };
+
+  const sub = data?.subscription;
+  const line = subscriptionLine(sub);
+  const running = !!sub?.status && !["canceled", "incomplete_expired"].includes(sub.status);
   return (
     <section aria-labelledby="plan-h" className="panel flex flex-col gap-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -91,10 +178,20 @@ function Plan() {
         <Loading />
       ) : (
         <>
+          {returned && paid && <p role="status" className="text-sm font-semibold text-live">Payment received. The plan is active.</p>}
+          {returned && !paid && waited < 6 && <p role="status" className="text-sm font-semibold text-fg-2">Waiting for the payment to be confirmed…</p>}
+          {returned && !paid && waited >= 6 && <p role="alert" className="notice-err">The payment is not confirmed yet. It can take a minute; reload this page. If you were charged and the plan does not change, write to support@addrpass.com.</p>}
           <p className="text-fg-2">
             You are on the <strong className="capitalize text-ink">{data.plan}</strong> plan.{" "}
-            {data.hard_limit ? "When a limit is reached, new reads are refused until next month." : "Reads above the included amount are billed as overage."}
+            {data.hard_limit ? "When a limit is reached, new reads are refused until next month." : "Reads above the included amount are still served, at no extra charge."}
+            {line && <> {line}</>}
           </p>
+          {data.billing_available && (running || sub?.has_customer) && (
+            <div>
+              <button type="button" className="btn btn-quiet" disabled={opening} onClick={manage}>{opening ? "Opening…" : "Manage billing"}</button>
+              <p className="mt-2 text-sm text-fg-3">Change plan or card, read invoices, or cancel. Opens Stripe.</p>
+            </div>
+          )}
           <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(190px,1fr))]">
             <Meter label="Addresses" used={data.addresses_used ?? 0} limit={data.addresses_limit ?? -1} />
             <Meter label="Passes" used={data.shares_used ?? 0} limit={data.shares_limit ?? -1} />
@@ -114,6 +211,9 @@ function Plan() {
               </tbody>
             </table>
           )}
+          {data.plan === "free" && !running && (data.billing_available
+            ? <Buy wanted={wanted} onError={setError} />
+            : wanted && <p className="notice-err" role="alert">Paid plans cannot be bought here yet.</p>)}
         </>
       )}
     </section>
@@ -142,7 +242,7 @@ function Danger() {
   return (
     <section aria-labelledby="del-h" className="panel flex flex-col items-start gap-3 border-[#f3c9c5] p-5">
       <h2 id="del-h" className="text-lg font-extrabold">Delete account</h2>
-      <p className="max-w-[600px] text-fg-2">Deletes your addresses, passes, access logs, businesses, keys and webhooks. Every pass stops working at once. This cannot be undone.</p>
+      <p className="max-w-[600px] text-fg-2">Deletes your addresses, passes, access logs, businesses, keys and webhooks. Every pass stops working at once, and a paid plan is cancelled. This cannot be undone.</p>
       <button type="button" className="btn btn-danger" onClick={() => setOpen(true)}>Delete my account</button>
       {open && (
         <Dialog title="Delete your account?" onClose={() => { setOpen(false); setPassword(""); setState({}); }}>

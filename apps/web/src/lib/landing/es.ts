@@ -150,9 +150,9 @@ const es: Landing = {
     title: "Gratis para particulares. Desde 9 $ al mes.",
     mostUsed: "El más elegido",
     plans: [
-      { name: "Free", price: "0 $", per: "para siempre", cta: "Empezar gratis", points: ["3 direcciones", "10 pases activos", "250 lecturas al mes", "Códigos QR, PIN, registro de accesos"] },
+      { name: "Free", price: "0 $", per: "para siempre", cta: "Empezar gratis", points: ["3 direcciones", "10 pases activos", "250 lecturas al mes", "3 solicitudes de dirección, 100 respuestas cada una", "Códigos QR, PIN, registro de accesos"] },
       { name: "Pro", price: "9 $", per: "al mes", cta: "Elegir Pro", points: ["Direcciones y pases ilimitados", "1000 lecturas al mes", "Webhook en cada acceso", "Claves de API"] },
-      { name: "Business", price: "29 $", per: "al mes", cta: "Elegir Business", points: ["10 000 lecturas al mes", "Aplicaciones OAuth para el pago", "Cesión a transportistas", "Etiquetas y escaneos de entrega"] },
+      { name: "Business", price: "49 $", per: "al mes", cta: "Elegir Business", points: ["10 000 lecturas al mes", "Aplicaciones OAuth para el pago", "Cesión a transportistas", "Etiquetas y escaneos de entrega"] },
     ],
   },
   closing: { title: "Una dirección. Muchos pases.", free: "Gratis. Sin tarjeta." },

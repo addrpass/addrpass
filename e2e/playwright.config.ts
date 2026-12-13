@@ -39,6 +39,7 @@ export default defineConfig({
         DATABASE_URL,
         BASE_URL: API_URL,
         CORS_ORIGINS: WEB_URL,
+        WEB_URL,
       },
       url: `${API_URL}/health`,
       reuseExistingServer: false,
