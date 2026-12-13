@@ -8,9 +8,10 @@ import (
 	"image/draw"
 	"image/png"
 	"io"
-	"log"
 	"net/http"
 	"strings"
+
+	"github.com/addrpass/addrpass/apps/api/internal/observability"
 
 	"github.com/go-chi/chi/v5"
 	qrcode "github.com/skip2/go-qrcode"
@@ -105,7 +106,7 @@ func (h *LabelHandler) Create(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if !writeLabelError(w, err) {
-			log.Printf("create label: %v", err)
+			observability.Error(r.Context(), "create label", err)
 			writeError(w, http.StatusInternalServerError, "failed to create label")
 		}
 		return
@@ -125,7 +126,7 @@ func (h *LabelHandler) SetWindow(w http.ResponseWriter, r *http.Request) {
 	label, err := h.labels.SetWindow(r.Context(), middleware.GetBusiness(r.Context()), chi.URLParam(r, "reference"), req)
 	if err != nil {
 		if !writeLabelError(w, err) {
-			log.Printf("set label window: %v", err)
+			observability.Error(r.Context(), "set label window", err)
 			writeError(w, http.StatusInternalServerError, "failed to update label")
 		}
 		return
@@ -173,7 +174,7 @@ func (h *LabelHandler) Scan(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		if !writeLabelError(w, err) {
-			log.Printf("scan label: %v", err)
+			observability.Error(r.Context(), "scan label", err)
 			writeError(w, http.StatusInternalServerError, "failed to scan label")
 		}
 		return
@@ -208,7 +209,7 @@ func (h *LabelHandler) Delivered(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if !writeLabelError(w, err) {
-			log.Printf("mark label delivered: %v", err)
+			observability.Error(r.Context(), "mark label delivered", err)
 			writeError(w, http.StatusInternalServerError, "failed to mark label delivered")
 		}
 		return

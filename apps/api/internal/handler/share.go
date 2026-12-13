@@ -2,8 +2,9 @@ package handler
 
 import (
 	"errors"
-	"log"
 	"net/http"
+
+	"github.com/addrpass/addrpass/apps/api/internal/observability"
 
 	"github.com/go-chi/chi/v5"
 	qrcode "github.com/skip2/go-qrcode"
@@ -148,7 +149,7 @@ func (h *ShareHandler) Resolve(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, service.ErrResolutionLimit):
 			writeError(w, http.StatusPaymentRequired, "resolution limit reached — upgrade your plan at addrpass.com/pricing")
 		default:
-			log.Printf("resolve: %v", err)
+			observability.Error(r.Context(), "resolve", err)
 			writeError(w, http.StatusInternalServerError, "failed to resolve share")
 		}
 		return

@@ -4,11 +4,14 @@ package router
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/addrpass/addrpass/apps/api/internal/observability"
 
 	"github.com/go-chi/chi/v5"
 	chimw "github.com/go-chi/chi/v5/middleware"
@@ -117,6 +120,7 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 		r.Use(chimw.Logger)
 	}
 	r.Use(chimw.Recoverer)
+	r.Use(observability.Middleware) // inside Recoverer: report, then let it answer 500
 	// Note: chi's RealIP middleware is deliberately not used. It overwrites
 	// RemoteAddr with whatever X-Forwarded-For / X-Real-IP the client sent;
 	// middleware.ClientIP decides when a forwarded address can be trusted.
@@ -126,6 +130,19 @@ func New(cfg *config.Config, pool *pgxpool.Pool, opts Options) *App {
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"status":"ok"}`))
+	})
+	// For the uptime monitor: also asks the database, which /health does not.
+	r.Get("/health/deep", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		if err := pool.Ping(ctx); err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte(`{"status":"down","database":"unreachable"}`))
+			return
+		}
+		w.Write([]byte(`{"status":"ok","database":"ok"}`))
 	})
 
 	// Public plan info

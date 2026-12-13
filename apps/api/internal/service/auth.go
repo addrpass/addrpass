@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
+
+	"github.com/addrpass/addrpass/apps/api/internal/observability"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -73,7 +74,7 @@ func (s *AuthService) Register(ctx context.Context, req model.RegisterRequest) (
 
 	// The account exists even if the mail fails; the client can ask again.
 	if err := s.issueCode(ctx, user.ID, user.Email, purposeVerify); err != nil {
-		log.Printf("register: verification email for user %s not sent: %v", user.ID, err)
+		observability.Error(ctx, "register: verification email not sent", err)
 	}
 
 	signed, err := s.generateToken(user.ID)

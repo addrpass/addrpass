@@ -36,6 +36,8 @@ type Config struct {
 	JWTSecret   string
 	BaseURL     string
 	AppEnv      string
+	// SentryDSN turns error reporting on. Empty: failures are only logged.
+	SentryDSN   string
 	AddressKEK  []byte
 	CORSOrigins []string
 	// Mailer sends verification and reset codes. Nil in development without
@@ -71,6 +73,7 @@ func Load() (*Config, error) {
 		DatabaseURL: getEnv("DATABASE_URL", "postgres://addrpass:addrpass@localhost:5432/addrpass?sslmode=disable"),
 		BaseURL:     strings.TrimRight(getEnv("BASE_URL", "http://localhost:8080"), "/"),
 		AppEnv:      strings.ToLower(strings.TrimSpace(os.Getenv("APP_ENV"))),
+		SentryDSN:   strings.TrimSpace(os.Getenv("SENTRY_DSN")),
 		JWTSecret:   os.Getenv("JWT_SECRET"),
 	}
 	dev := cfg.IsDevelopment()

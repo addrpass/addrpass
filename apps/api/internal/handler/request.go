@@ -3,10 +3,11 @@ package handler
 import (
 	"encoding/csv"
 	"errors"
-	"log"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/addrpass/addrpass/apps/api/internal/observability"
 
 	"github.com/go-chi/chi/v5"
 	qrcode "github.com/skip2/go-qrcode"
@@ -34,7 +35,7 @@ func (h *RequestHandler) linkURL(token string) string {
 
 // fail maps the service's errors to responses. what names the action for the
 // fallback message.
-func (h *RequestHandler) fail(w http.ResponseWriter, err error, what string) {
+func (h *RequestHandler) fail(w http.ResponseWriter, r *http.Request, err error, what string) {
 	switch {
 	case errors.Is(err, service.ErrRequestNotFound):
 		writeError(w, http.StatusNotFound, "request not found")
@@ -57,7 +58,7 @@ func (h *RequestHandler) fail(w http.ResponseWriter, err error, what string) {
 	case errors.Is(err, service.ErrResolutionLimit):
 		writeError(w, http.StatusPaymentRequired, "resolution limit reached — upgrade your plan at addrpass.com/pricing")
 	default:
-		log.Printf("%s: %v", what, err)
+		observability.Error(r.Context(), what, err)
 		writeError(w, http.StatusInternalServerError, "failed to "+what)
 	}
 }
@@ -72,7 +73,7 @@ func (h *RequestHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	created, err := h.requests.Create(r.Context(), middleware.GetUserID(r.Context()), req)
 	if err != nil {
-		h.fail(w, err, "create request")
+		h.fail(w, r, err, "create request")
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]interface{}{"request": created, "url": h.linkURL(created.Token)})
@@ -81,7 +82,7 @@ func (h *RequestHandler) Create(w http.ResponseWriter, r *http.Request) {
 func (h *RequestHandler) List(w http.ResponseWriter, r *http.Request) {
 	list, err := h.requests.List(r.Context(), middleware.GetUserID(r.Context()))
 	if err != nil {
-		h.fail(w, err, "list requests")
+		h.fail(w, r, err, "list requests")
 		return
 	}
 	writeJSON(w, http.StatusOK, list)
@@ -90,7 +91,7 @@ func (h *RequestHandler) List(w http.ResponseWriter, r *http.Request) {
 func (h *RequestHandler) Get(w http.ResponseWriter, r *http.Request) {
 	detail, err := h.requests.Get(r.Context(), middleware.GetUserID(r.Context()), chi.URLParam(r, "id"))
 	if err != nil {
-		h.fail(w, err, "load request")
+		h.fail(w, r, err, "load request")
 		return
 	}
 	writeJSON(w, http.StatusOK, detail)
@@ -98,7 +99,7 @@ func (h *RequestHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 func (h *RequestHandler) Close(w http.ResponseWriter, r *http.Request) {
 	if err := h.requests.Close(r.Context(), middleware.GetUserID(r.Context()), chi.URLParam(r, "id")); err != nil {
-		h.fail(w, err, "close request")
+		h.fail(w, r, err, "close request")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "closed"})
@@ -106,7 +107,7 @@ func (h *RequestHandler) Close(w http.ResponseWriter, r *http.Request) {
 
 func (h *RequestHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if err := h.requests.Delete(r.Context(), middleware.GetUserID(r.Context()), chi.URLParam(r, "id")); err != nil {
-		h.fail(w, err, "delete request")
+		h.fail(w, r, err, "delete request")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -143,7 +144,7 @@ func (h *RequestHandler) ReadAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := h.read(r, shareID)
 	if err != nil {
-		h.fail(w, err, "read answer")
+		h.fail(w, r, err, "read answer")
 		return
 	}
 	// Addresses must never be cached by intermediaries.
@@ -164,7 +165,7 @@ func csvCell(v string) string {
 func (h *RequestHandler) Export(w http.ResponseWriter, r *http.Request) {
 	result, err := h.read(r, "")
 	if err != nil {
-		h.fail(w, err, "export request")
+		h.fail(w, r, err, "export request")
 		return
 	}
 
@@ -193,7 +194,7 @@ func (h *RequestHandler) Export(w http.ResponseWriter, r *http.Request) {
 func (h *RequestHandler) Link(w http.ResponseWriter, r *http.Request) {
 	link, err := h.requests.Link(r.Context(), chi.URLParam(r, "token"))
 	if err != nil {
-		h.fail(w, err, "load request")
+		h.fail(w, r, err, "load request")
 		return
 	}
 	writeJSON(w, http.StatusOK, link)
@@ -226,7 +227,7 @@ func (h *RequestHandler) Answer(w http.ResponseWriter, r *http.Request) {
 	}
 	share, err := h.requests.Answer(r.Context(), middleware.GetUserID(r.Context()), chi.URLParam(r, "token"), req.AddressID)
 	if err != nil {
-		h.fail(w, err, "answer request")
+		h.fail(w, r, err, "answer request")
 		return
 	}
 	writeJSON(w, http.StatusOK, share)

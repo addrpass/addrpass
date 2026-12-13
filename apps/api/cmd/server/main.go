@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/addrpass/addrpass/apps/api/internal/observability"
+
 	"github.com/addrpass/addrpass/apps/api/internal/config"
 	"github.com/addrpass/addrpass/apps/api/internal/database"
 	"github.com/addrpass/addrpass/apps/api/internal/router"
@@ -21,6 +23,16 @@ func main() {
 	}
 	if cfg.IsDevelopment() {
 		log.Println("WARNING: APP_ENV=development — relaxed security defaults are active")
+	}
+
+	// Error reporting. Without SENTRY_DSN failures are only logged.
+	environment := cfg.AppEnv
+	if environment == "" {
+		environment = "production"
+	}
+	if observability.Init(cfg.SentryDSN, environment) {
+		defer observability.Flush(2 * time.Second)
+		log.Println("Error reporting is on")
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -45,7 +57,7 @@ func main() {
 		for {
 			purgeCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			if n, err := app.Auth.PurgeUnverified(purgeCtx); err != nil {
-				log.Printf("purge unverified accounts: %v", err)
+				observability.Error(purgeCtx, "purge unverified accounts", err)
 			} else if n > 0 {
 				log.Printf("Removed %d unverified accounts", n)
 			}

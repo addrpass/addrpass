@@ -2,10 +2,11 @@ package handler
 
 import (
 	"errors"
-	"log"
 	"net/http"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/addrpass/addrpass/apps/api/internal/observability"
 
 	"github.com/addrpass/addrpass/apps/api/internal/middleware"
 	"github.com/addrpass/addrpass/apps/api/internal/model"
@@ -160,10 +161,10 @@ func (h *AuthHandler) DeleteMe(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, service.ErrUserNotFound):
 		writeError(w, http.StatusNotFound, "user not found")
 	case errors.Is(err, service.ErrDeleteBlocked):
-		log.Printf("delete account: %v", err)
+		observability.Error(r.Context(), "delete account: cancel subscription", err)
 		writeError(w, http.StatusBadGateway, "your subscription could not be cancelled, so the account was kept; try again in a moment")
 	default:
-		log.Printf("delete account: %v", err)
+		observability.Error(r.Context(), "delete account", err)
 		writeError(w, http.StatusInternalServerError, "failed to delete account")
 	}
 }
@@ -215,7 +216,7 @@ func (h *AuthHandler) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.auth.RequestPasswordReset(r.Context(), req.Email); err != nil {
-		log.Printf("forgot password: %v", err)
+		observability.Error(r.Context(), "forgot password", err)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "sent"})
 }

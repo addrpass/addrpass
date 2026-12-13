@@ -1,3 +1,5 @@
+import { reportApiFailure } from "./report";
+
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://api.addrpass.com";
 
 type FetchOptions = {
@@ -21,11 +23,19 @@ async function apiFetch<T>(path: string, opts: FetchOptions = {}): Promise<T> {
     headers["Authorization"] = `Bearer ${opts.token}`;
   }
 
-  const res = await fetch(`${API_URL}${path}`, {
-    method: opts.method || "GET",
-    headers,
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
+  const method = opts.method || "GET";
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method,
+      headers,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch (err) {
+    reportApiFailure({ path, method, failure: "network" });
+    throw err;
+  }
+  if (res.status >= 500) reportApiFailure({ path, method, failure: res.status });
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }));

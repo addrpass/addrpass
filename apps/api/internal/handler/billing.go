@@ -3,8 +3,9 @@ package handler
 import (
 	"errors"
 	"io"
-	"log"
 	"net/http"
+
+	"github.com/addrpass/addrpass/apps/api/internal/observability"
 
 	"github.com/addrpass/addrpass/apps/api/internal/middleware"
 	"github.com/addrpass/addrpass/apps/api/internal/service"
@@ -35,17 +36,17 @@ func (h *BillingHandler) Checkout(w http.ResponseWriter, r *http.Request) {
 		req.Interval = "month"
 	}
 	url, err := h.subs.Checkout(r.Context(), middleware.GetUserID(r.Context()), req.Plan, req.Interval)
-	h.answerURL(w, url, err, "checkout")
+	h.answerURL(w, r, url, err, "checkout")
 }
 
 // Portal answers with the address of the page where a subscriber changes
 // plan or card, reads invoices, or cancels.
 func (h *BillingHandler) Portal(w http.ResponseWriter, r *http.Request) {
 	url, err := h.subs.Portal(r.Context(), middleware.GetUserID(r.Context()))
-	h.answerURL(w, url, err, "portal")
+	h.answerURL(w, r, url, err, "portal")
 }
 
-func (h *BillingHandler) answerURL(w http.ResponseWriter, url string, err error, what string) {
+func (h *BillingHandler) answerURL(w http.ResponseWriter, r *http.Request, url string, err error, what string) {
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, map[string]string{"url": url})
@@ -58,7 +59,7 @@ func (h *BillingHandler) answerURL(w http.ResponseWriter, url string, err error,
 	case errors.Is(err, service.ErrNoCustomer):
 		writeError(w, http.StatusConflict, "there is no subscription to manage yet")
 	default:
-		log.Printf("billing %s: %v", what, err)
+		observability.Error(r.Context(), "billing "+what, err)
 		writeError(w, http.StatusBadGateway, "the payment service did not answer; try again in a moment")
 	}
 }
@@ -67,7 +68,7 @@ func (h *BillingHandler) answerURL(w http.ResponseWriter, url string, err error,
 // the usage, so the page a buyer returns to shows the plan they paid for.
 func (h *BillingHandler) Refresh(w http.ResponseWriter, r *http.Request) {
 	if err := h.subs.Refresh(r.Context(), middleware.GetUserID(r.Context())); err != nil {
-		log.Printf("billing refresh: %v", err)
+		observability.Error(r.Context(), "billing refresh", err)
 	}
 	h.GetUsage(w, r)
 }
@@ -89,7 +90,7 @@ func (h *BillingHandler) StripeWebhook(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, stripeapi.ErrBadSignature):
 		writeError(w, http.StatusBadRequest, "signature does not match")
 	default:
-		log.Printf("stripe webhook: %v", err)
+		observability.Error(r.Context(), "stripe webhook", err)
 		writeError(w, http.StatusInternalServerError, "not processed")
 	}
 }

@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/addrpass/addrpass/apps/api/internal/observability"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -215,7 +217,7 @@ func (s *SubscriptionService) Checkout(ctx context.Context, userID, plan, interv
 		for _, sub := range subs {
 			if _, ours := planOf(sub); ours && liveStatus(sub.Status) {
 				if err := s.apply(ctx, userID, &sub); err != nil {
-					log.Printf("billing: sync before checkout: %v", err)
+					observability.Error(ctx, "billing: sync before checkout", err)
 				}
 				return "", ErrAlreadySubscribed
 			}
